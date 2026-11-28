@@ -3,7 +3,7 @@
 // localStorage key, overlay-text.js PHRASES_KEY); visibility stays on the overlay.
 import { CONFIG, DEFAULTS } from '../config.js';
 import {
-    MAX_PHRASE_LENGTH, TEXT_SIZE, TEXT_BAND_OPACITY, normalizePhrase, addPhrase, removePhrase, loadPhrases, savePhrases,
+    MAX_PHRASE_LENGTH, TEXT_SIZE, normalizePhrase, addPhrase, removePhrase, loadPhrases, savePhrases,
 } from '../overlay-text.js';
 import { createSlider } from './slider.js';
 import { buttonRow } from './layer-controls.js';
@@ -112,20 +112,6 @@ export function createTextControls(sectionEl, app) {
         },
     });
 
-    const [bandBtn] = buttonRow(sectionEl, ['Banda'], () => {
-        text.band = !text.band;
-        redraw();
-        refresh();
-    });
-    createSlider(sectionEl, {
-        label: 'Opacidad', min: TEXT_BAND_OPACITY.min, max: TEXT_BAND_OPACITY.max, decimals: 2,
-        defaultValue: DEFAULTS.text.bandOpacity, value: text.bandOpacity,
-        onChange: v => {
-            text.bandOpacity = v;
-            redraw();
-        },
-    });
-
     const positionBtns = buttonRow(sectionEl, POSITIONS.map(p => p.label), i => {
         text.position = POSITIONS[i].value;
         redraw();
@@ -141,7 +127,6 @@ export function createTextControls(sectionEl, app) {
         markChoice([showBtn], () => app.overlay.visible);
         markChoice(colorBtns, i => COLOR_MODES[i].value === text.colorMode);
         customColor.hidden = text.colorMode !== 'custom';
-        markChoice([bandBtn], () => text.band);
         markChoice(positionBtns, i => POSITIONS[i].value === text.position);
         markChoice(beatBtns, i => BEAT_MODES[i].value === text.beat);
     }

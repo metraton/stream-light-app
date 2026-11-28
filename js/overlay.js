@@ -12,7 +12,6 @@ const GLOW = { distance: 18, outerStrength: 2.5, quality: 0.3 };
 const LINE_FACTOR = 0.022;
 const GAP_FACTOR = 0.04;
 const LETTER_SPACING_FACTOR = 0.08;
-const BAND_HEIGHT_FACTOR = 1.5;
 // The phrase is scaled down to fit this share of the stage width.
 const MAX_WIDTH_SHARE = 0.94;
 
@@ -69,7 +68,6 @@ export class Overlay {
     constructor(pixiApp) {
         this.pixiApp = pixiApp;
         this.container = null;
-        this.band = null;
         this.sprite = null;
         this.glow = null;
         this.visible = false;
@@ -80,20 +78,19 @@ export class Overlay {
 
     create() {
         this.container = new PIXI.Container();
-        this.band = new PIXI.Graphics();
         this.sprite = new PIXI.Sprite();
         this.sprite.anchor.set(0.5);
         this.glow = new PIXI.filters.GlowFilter({ ...GLOW, color: WHITE });
         this.sprite.filters = [this.glow];
-        this.container.addChild(this.band, this.sprite);
+        this.container.addChild(this.sprite);
         this.container.visible = false;
         this.pixiApp.stage.addChild(this.container);
         this.refresh();
     }
 
-    /** Redraw the phrase, band and position from CONFIG.text; color and beat behavior follow every frame. */
+    /** Redraw the phrase and its position from CONFIG.text; color and beat behavior follow every frame. */
     refresh() {
-        const { phrase, size, band, bandOpacity, position } = CONFIG.text;
+        const { phrase, size, position } = CONFIG.text;
         const { width, height } = this.pixiApp.screen;
         const canvas = drawDoubleOutline(phrase, size);
         const old = this.sprite.texture;
@@ -101,11 +98,7 @@ export class Overlay {
         if (old !== PIXI.Texture.EMPTY) old.destroy(true);
         const fit = Math.min(1, (width * MAX_WIDTH_SHARE) / canvas.width);
         this.sprite.scale.set(fit);
-        const y = textCenterY(position, height);
-        this.sprite.position.set(width / 2, y);
-        const bandHeight = size * fit * BAND_HEIGHT_FACTOR;
-        this.band.clear().rect(0, y - bandHeight / 2, width, bandHeight).fill({ color: 0x000000, alpha: bandOpacity });
-        this.band.visible = band;
+        this.sprite.position.set(width / 2, textCenterY(position, height));
     }
 
     /** Fade the text in or out from wherever the current fade has reached. */

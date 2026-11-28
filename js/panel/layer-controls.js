@@ -1,6 +1,6 @@
-// --- "Sonando ahora": what each layer plays now, with the panel's only rate and easing ---
-// Every button acts on the effect playing now (app.nowPlaying), never on a selection.
-import { RATES, RATE_LABELS } from '../tempo.js';
+// --- "Sonando ahora": what each layer plays now, with the panel's only easing ---
+// Every button acts on the effect playing now (app.nowPlaying), never on a
+// selection; the speed is the global golpe beside the BPM (tempo-controls.js).
 
 const LAYERS = [
     { layer: 'color',    title: 'Color',      hasEasing: false },
@@ -70,21 +70,18 @@ export function createNowPlaying(parent, app) {
         group.className = 'layer-group';
         parent.appendChild(group);
         const setName = activeLine(group, title);
-        const rateBtns = buttonRow(group, RATES.map(r => RATE_LABELS.get(r)),
-            i => app.setLayerRate(layer, RATES[i]));
         const easingBtns = hasEasing
             ? buttonRow(group, EASING_MODES.map(m => m.label),
                 i => app.setLayerEasing(layer, EASING_MODES[i].curve))
             : [];
-        return { layer, setName, rateBtns, easingBtns };
+        return { layer, setName, easingBtns };
     });
 
     function refresh() {
         const playing = app.nowPlaying();
-        for (const { layer, setName, rateBtns, easingBtns } of rows) {
-            const { label, rate, easing } = playing[layer];
+        for (const { layer, setName, easingBtns } of rows) {
+            const { label, easing } = playing[layer];
             setName(label);
-            highlight(rateBtns, i => RATES[i] === rate, rate === null);
             highlight(easingBtns, i => sameCurve(EASING_MODES[i].curve, easing), easing === null);
         }
     }

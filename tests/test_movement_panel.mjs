@@ -52,16 +52,17 @@ test('with nothing playing the Intensidad slider stays enabled and edits the las
     assert.equal(app.effectEngine.active.intensity, 0.7, 'the next play uses it');
 });
 
-test('a dot marks each movement whose rate, easing or intensity differs from its default', () => {
+test('a dot marks each movement whose easing or intensity differs from its default, never the golpe', () => {
     const { app, sectionEl, refresh } = buildMovementSection();
     assert.deepEqual(dotted(sectionEl), []);
     app.playMovement('wave');
     app.setLayerIntensity('movement', 1.2);
     app.playMovement('shake');
-    app.setLayerRate('movement', 4);
+    app.setLayerEasing('movement', 'step');
+    app.setGolpe(4);
     refresh();
     assert.deepEqual(dotted(sectionEl), ['Wave', 'Shake']);
-    app.setLayerRate('movement', 2);
+    app.setLayerEasing('movement', 'linear');
     app.playMovement('wave');
     app.setLayerIntensity('movement', 1);
     refresh();
@@ -85,13 +86,13 @@ test('Reset clears only the current movement and puts the one on stage back to i
     assert.deepEqual(dotted(sectionEl), ['Wave']);
 });
 
-test('loading a preset retunes the movement playing now', () => {
+test('loading a preset retunes the movement playing now and leaves its speed to the golpe', () => {
     const app = new StreamLightApp();
     app.columnManager = { resetOffsets() {}, setAllGlow() {} };
-    app.playMovement('wave');
-    app.importTweaks({ movement: { wave: { rate: 2, easing: 'step', intensity: 1.4 } } });
+    app.playMovement('expand');
+    app.importTweaks({ movement: { expand: { rate: 2, easing: 'step', intensity: 1.4 } } });
     const { phase, easing, intensity } = app.effectEngine.active;
-    assert.deepEqual([phase.rate, easing, intensity], [2, 'step', 1.4]);
+    assert.deepEqual([phase.rate, easing, intensity], [1, 'step', 1.4]);
     app.importTweaks({});
     assert.deepEqual([app.effectEngine.active.phase.rate, app.effectEngine.active.easing, app.effectEngine.active.intensity],
         [1, 'linear', 1], 'a preset without tweaks plays it as defined');

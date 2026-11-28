@@ -9,7 +9,11 @@ export const TEXT_FONT_WEIGHT = 600;
 
 export const MAX_PHRASE_LENGTH = 40;
 export const PHRASES_KEY = 'streamlight-text-phrases';
-export const SEED_PHRASES = ['FLASH LIGHT', 'CANDLE LIGHT'];
+/** Append-only: SEEDED_KEY counts how many of these a stored list has already been offered. */
+export const SEED_PHRASES = ['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT'];
+export const SEEDED_KEY = 'streamlight-text-phrases-seeded';
+// A list stored before SEEDED_KEY existed was offered the first two seeds.
+const SEEDS_BEFORE_MARKER = 2;
 
 export const NEON_COLOR = 0xE4FFA0;
 export const WHITE = 0xFFFFFF;
@@ -17,7 +21,6 @@ export const TEXT_COLOR_MODES = ['neon', 'column', 'white', 'custom'];
 export const TEXT_POSITIONS = ['center', 'top', 'bottom'];
 export const TEXT_BEAT_MODES = ['fixed', 'pulse', 'flicker'];
 export const TEXT_SIZE = { min: 80, max: 260, default: 160 };
-export const TEXT_BAND_OPACITY = { min: 0, max: 0.9 };
 
 const clampTo = (value, { min, max }) => Math.min(max, Math.max(min, value));
 
@@ -32,16 +35,14 @@ export function defaultTextSettings() {
         colorMode: 'neon',
         customColor: WHITE,
         size: TEXT_SIZE.default,
-        band: true,
-        bandOpacity: 0.55,
         position: 'center',
         beat: 'fixed',
     };
 }
 
 /** Stored settings (a preset, possibly from before the text existed) as valid
- *  settings: each missing or invalid field takes its default, and a size or band
- *  opacity outside its slider range is clamped to it. */
+ *  settings: each missing or invalid field takes its default, a size outside its
+ *  slider range is clamped to it, and the old band fields are dropped. */
 export function restoreTextSettings(saved) {
     const settings = defaultTextSettings();
     if (!saved || typeof saved !== 'object') return settings;
@@ -52,8 +53,6 @@ export function restoreTextSettings(saved) {
         settings.customColor = saved.customColor;
     }
     if (Number.isFinite(saved.size)) settings.size = clampTo(saved.size, TEXT_SIZE);
-    if (typeof saved.band === 'boolean') settings.band = saved.band;
-    if (Number.isFinite(saved.bandOpacity)) settings.bandOpacity = clampTo(saved.bandOpacity, TEXT_BAND_OPACITY);
     if (TEXT_POSITIONS.includes(saved.position)) settings.position = saved.position;
     if (TEXT_BEAT_MODES.includes(saved.beat)) settings.beat = saved.beat;
     return settings;
@@ -85,19 +84,32 @@ export function removePhrase(phrases, text) {
     return phrases.filter(p => !samePhrase(p, text));
 }
 
-/** The saved phrases; the seeds when nothing was ever saved. A stored empty
- *  list stays empty, so deleting every phrase holds across reloads. */
-export function loadPhrases(storage = localStorage) {
+/** The stored phrase list as written, or null when there is none or it is not a list. */
+function readStoredPhrases(storage) {
     const raw = storage.getItem(PHRASES_KEY);
-    if (raw === null) return [...SEED_PHRASES];
-    let stored;
+    if (raw === null) return null;
     try {
-        stored = JSON.parse(raw);
+        const stored = JSON.parse(raw);
+        return Array.isArray(stored) ? stored : null;
     } catch {
-        return [...SEED_PHRASES];
+        return null;
     }
-    if (!Array.isArray(stored)) return [...SEED_PHRASES];
-    return stored.reduce(addPhrase, []);
+}
+
+/** The saved phrases; the seeds when nothing was ever saved. A stored empty
+ *  list stays empty, so deleting every phrase holds across reloads. A stored
+ *  list gains each seed added since it was last loaded, once, and is saved
+ *  with it; a seed the user deletes afterwards is never added back. */
+export function loadPhrases(storage = localStorage) {
+    const marker = Number(storage.getItem(SEEDED_KEY));
+    const offered = Number.isInteger(marker) && marker > 0 ? marker : SEEDS_BEFORE_MARKER;
+    storage.setItem(SEEDED_KEY, String(SEED_PHRASES.length));
+    const stored = readStoredPhrases(storage);
+    if (stored === null) return [...SEED_PHRASES];
+    const newSeeds = SEED_PHRASES.slice(offered);
+    const phrases = newSeeds.reduce(addPhrase, stored.reduce(addPhrase, []));
+    if (newSeeds.length > 0) savePhrases(phrases, storage);
+    return phrases;
 }
 
 export function savePhrases(phrases, storage = localStorage) {

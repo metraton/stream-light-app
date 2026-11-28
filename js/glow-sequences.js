@@ -1,9 +1,9 @@
 // --- Glow Sequence Definitions (per-column intensity keyframes) ---
 // Each phase is an array of 5 intensity values [0-1] for columns 1-5; the
-// engine blends each sequence step into the next with the easing. `rate` is the
-// default number of steps per beat (js/tempo.js), chosen at 120 BPM: a
-// two-step flash at rate 2 fires once per beat. The definitions are frozen;
-// panel tweaks live in the app.
+// engine blends each sequence step into the next with the easing. A sequence
+// plays one step per golpe (js/tempo.js) unless it sets stepsPerGolpe: the
+// two-step flashes and Breathe set 2, so one golpe is one flash or one breath.
+// The definitions are frozen; panel tweaks live in the app.
 
 export const GLOW_SEQUENCES = {
     'sweep-right': {
@@ -18,7 +18,6 @@ export const GLOW_SEQUENCES = {
             TAIL:[0, 0, 0, 0, 0.3],
         },
         sequence: ['C1', 'C2', 'C3', 'C4', 'C5', 'TAIL', 'OFF'],
-        rate: 2,
         easing: 'linear',
     },
 
@@ -34,7 +33,6 @@ export const GLOW_SEQUENCES = {
             TAIL:[0.3, 0, 0, 0, 0],
         },
         sequence: ['C5', 'C4', 'C3', 'C2', 'C1', 'TAIL', 'OFF'],
-        rate: 2,
         easing: 'linear',
     },
 
@@ -45,7 +43,7 @@ export const GLOW_SEQUENCES = {
             HIGH: [1, 1, 1, 1, 1],
         },
         sequence: ['LOW', 'HIGH'],
-        rate: 0.5,
+        stepsPerGolpe: 2,
         easing: 'easeInOutSine',
     },
 
@@ -58,7 +56,7 @@ export const GLOW_SEQUENCES = {
             ON:  [1, 1, 1, 1, 1],
         },
         sequence: ['ON', 'OFF'],
-        rate: 2,
+        stepsPerGolpe: 2,
         easing: ['expDecay', 'step'],
     },
 
@@ -69,7 +67,7 @@ export const GLOW_SEQUENCES = {
             ON:  [1, 1, 1, 1, 1],
         },
         sequence: ['ON', 'OFF'],
-        rate: 4,
+        stepsPerGolpe: 2,
         easing: 'linear',
     },
 
@@ -80,7 +78,6 @@ export const GLOW_SEQUENCES = {
             B: [0, 0.9, 0, 0.9, 0],
         },
         sequence: ['A', 'B'],
-        rate: 1,
         easing: 'step',
     },
 };

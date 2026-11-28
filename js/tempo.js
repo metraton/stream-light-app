@@ -1,12 +1,20 @@
 // --- Tempo: the master beat clock and the beat-driven sequence player ---
-// BPM is the only tempo. Every layer advances `rate` sequence steps per beat and
-// sits at step = beat * rate + offset with a whole-number offset, so every step
-// boundary falls on the beat grid counted from the last downbeat (a color press).
+// BPM and the golpe are the whole tempo, both global. Every layer advances
+// `rate` sequence steps per beat, where rate = golpe * the effect's stepsPerGolpe,
+// and sits at step = beat * rate + offset with a whole-number offset, so every
+// step boundary falls on the beat grid counted from the last downbeat (a color press).
 import { EASING_MAP } from './easing.js';
 
-/** The rate buttons, in sequence steps per beat. */
-export const RATES = [0.25, 0.5, 1, 2, 4];
-export const RATE_LABELS = new Map([[0.25, '4 golpes'], [0.5, '2 golpes'], [1, '1 golpe'], [2, '1/2 golpe'], [4, '1/4 golpe']]);
+/** The golpe buttons, in golpes per beat: '1/4 golpe' is 4 golpes in every beat. */
+export const GOLPES = [0.25, 0.5, 1, 2, 4];
+export const GOLPE_LABELS = new Map([[0.25, '4 golpes'], [0.5, '2 golpes'], [1, '1 golpe'], [2, '1/2 golpe'], [4, '1/4 golpe']]);
+export const DEFAULT_GOLPE = 1;
+
+/** Sequence steps an effect plays per golpe: 1 unless its definition sets
+ *  stepsPerGolpe to make one golpe a whole flash or cycle (README: the golpe). */
+export function stepsPerGolpe(def) {
+    return def.stepsPerGolpe ?? 1;
+}
 
 export const BPM_MIN = 60;
 export const BPM_MAX = 200;
@@ -73,11 +81,11 @@ export class SequencePlayer {
         this.active = null;
     }
 
-    /** settings is { rate, easing, intensity }. The sequence plays at once from
-     *  where the beat grid puts it, so a two-step flash at rate 2 lands on every
-     *  beat and every layer counts its steps from the same downbeat. */
+    /** settings is { golpe, easing, intensity }. The sequence plays at once from
+     *  where the beat grid puts it, so a flash lands on every golpe and every
+     *  layer counts its steps from the same downbeat. */
     play(name, def, settings) {
-        const phase = new LayerPhase(settings.rate);
+        const phase = new LayerPhase(settings.golpe * stepsPerGolpe(def));
         this.active = { name, def, phase, easing: settings.easing, intensity: settings.intensity };
     }
 
@@ -93,8 +101,9 @@ export class SequencePlayer {
         return this.active !== null;
     }
 
-    setRate(rate, beat) {
-        this.active?.phase.setRate(rate, beat);
+    /** Play on at `golpe` from `beat`, keeping the current step. */
+    setGolpe(golpe, beat) {
+        this.active?.phase.setRate(golpe * stepsPerGolpe(this.active.def), beat);
     }
 
     setEasing(easing) {

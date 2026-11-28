@@ -192,7 +192,7 @@
 }
 .btn-key { font-size: var(--fs-md); font-weight: bold; }
 .btn-word { font-size: var(--fs-2xs); opacity: 0.85; text-align: center; }
-/* A movement key whose rate, easing or intensity is not its default */
+/* A movement key whose easing or intensity is not its default */
 .control-panel .key-btn.has-tweak { position: relative; }
 .control-panel .key-btn.has-tweak::after {
     content: '';

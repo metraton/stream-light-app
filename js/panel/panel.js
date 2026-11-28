@@ -12,6 +12,7 @@ import { createGlowControls } from './glow-controls.js';
 import { createPresetControls } from './preset-manager.js';
 import { createEffectControls } from './effect-controls.js';
 import { createNowPlaying } from './layer-controls.js';
+import { createTempoControls } from './tempo-controls.js';
 import { createScreenControls } from './screen-controls.js';
 import { createTextControls } from './text-controls.js';
 import { createCameraControls } from './camera-controls.js';
@@ -109,6 +110,7 @@ export class ControlPanel {
 
             switch (def.key) {
                 case 'sequencer': {
+                    const tempo = createTempoControls(contentEl, this.app);
                     const nowPlaying = createNowPlaying(contentEl, this.app);
                     const sequencer = createSequencerControls(contentEl, this.app);
                     // Movimiento, Glow, Texto and Pantalla follow the app however it was
@@ -117,7 +119,7 @@ export class ControlPanel {
                     const glow = () => this._glowRefresh?.();
                     const text = () => this._textRefresh?.();
                     const screen = () => this._screenRefresh?.();
-                    this._sequencerRefresh = () => { nowPlaying(); sequencer(); movement(); glow(); text(); screen(); };
+                    this._sequencerRefresh = () => { tempo(); nowPlaying(); sequencer(); movement(); glow(); text(); screen(); };
                     break;
                 }
                 case 'text':

@@ -6,8 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PATTERNS, PATTERN_RATES, ColorSequencer, generateFrames, canonicalPattern } from '../js/color-sequencer.js';
-import { BeatClock, RATES } from '../js/tempo.js';
+import { PATTERNS, ColorSequencer, generateFrames, canonicalPattern } from '../js/color-sequencer.js';
+import { BeatClock } from '../js/tempo.js';
 import { EffectEngine } from '../js/effect-engine.js';
 import { GlowEngine } from '../js/glow-engine.js';
 import { BASE_STATE, MOODS, MOOD_QUICK } from '../js/mood-map.js';
@@ -31,7 +31,7 @@ test('playback is on at startup, so the first color advances frames with no play
     seq.setPattern('chase');
     seq.toggleColor(0);
     const start = performance.now();
-    const stepMs = (60000 / seq.bpm) / seq.rate;
+    const stepMs = (60000 / seq.bpm) / seq.golpe;
     seq.update(start + stepMs * 0.5);
     assert.equal(seq.currentStep, 0, 'the first color starts at frame 0');
     seq.update(start + stepMs * 1.5);
@@ -213,7 +213,7 @@ test('6 and Shift+6 select each color once in a fresh random order and change no
         const app = fakeApp();
         const seq = app.sequencer;
         seq.setPattern('mirror');
-        seq.setRate(4);
+        app.setGolpe(4);
         seq.setBPM(150);
         const orders = new Set();
         for (let i = 0; i < 20; i++) {
@@ -223,7 +223,7 @@ test('6 and Shift+6 select each color once in a fresh random order and change no
         }
         assert.ok(orders.size > 1, `${key}: 20 presses gave one order`);
         assert.equal(seq.pattern, 'mirror');
-        assert.equal(seq.rate, 4);
+        assert.equal(seq.golpe, 4);
         assert.equal(seq.bpm, 150);
         assert.deepEqual(seq.frames, generateFrames('mirror', seq.selectedColors));
         assert.deepEqual([app.currentMovement, app.currentGlowMode, app.currentMood], ['wave', 'pulse', 'calm']);
@@ -315,7 +315,7 @@ test('BPM changes keep every movement and glow position continuous', () => {
     ];
     for (const [name, def, engine, sample] of cases) {
         const clock = new BeatClock(120, 0);
-        engine.play(name, def, { rate: def.rate, easing: def.easing, intensity: 1 });
+        engine.play(name, def, { golpe: 1, easing: def.easing, intensity: 1 });
         for (const [time, bpm] of [[2711, 60], [5003, 175]]) {
             const before = Object.values(sample(engine, clock.beatAt(time))).flat();
             clock.setBPM(bpm, time);
@@ -325,15 +325,15 @@ test('BPM changes keep every movement and glow position continuous', () => {
     }
 });
 
-test('a rate change keeps the current whole step and puts the next step on the beat grid', () => {
+test('a golpe change keeps the current whole step and puts the next step on the beat grid', () => {
     const engine = new EffectEngine();
-    engine.play('wave', EFFECTS.wave, { rate: 1, easing: 'linear', intensity: 1 });
-    for (const [beat, rate] of [[2.3, 4], [5.61, 0.25], [9.9, 2], [13.2, 0.5]]) {
+    engine.play('wave', EFFECTS.wave, { golpe: 1, easing: 'linear', intensity: 1 });
+    for (const [beat, golpe] of [[2.3, 4], [5.61, 0.25], [9.9, 2], [13.2, 0.5]]) {
         const step = Math.floor(engine.active.phase.stepAt(beat));
-        engine.setRate(rate, beat);
+        engine.setGolpe(golpe, beat);
         const { phase } = engine.active;
         assert.equal(Math.floor(phase.stepAt(beat)), step, `step kept at beat ${beat}`);
-        assert.ok(Number.isInteger(phase.offset), `rate ${rate}: steps start on grid lines`);
+        assert.ok(Number.isInteger(phase.offset), `golpe ${golpe}: steps start on grid lines`);
     }
 });
 
@@ -355,7 +355,7 @@ test('every keyed movement peaks within its agreed bounds', () => {
     assert.deepEqual(Object.keys(MOVEMENT_PEAK_BOUNDS).sort(), KEYED_MOVEMENTS.map(([name]) => name).sort());
     for (const [name, def] of KEYED_MOVEMENTS) {
         const engine = new EffectEngine();
-        engine.play(name, def, { rate: 1, easing: 'linear', intensity: 1 }, 0);
+        engine.play(name, def, { golpe: 1, easing: 'linear', intensity: 1 });
         let px = 0;
         let scale = 0;
         for (let beat = 0; beat < def.sequence.length; beat += 1 / 64) {
@@ -377,24 +377,27 @@ test('every non-flat broken phase is a staircase, monotonic across the columns',
     }
 });
 
-test('pulse and strobe flash at full intensity on every beat', () => {
+test('pulse and strobe flash at full intensity on every beat at 1 golpe', () => {
     for (const name of ['pulse', 'strobe']) {
         const def = GLOW_SEQUENCES[name];
         const engine = new GlowEngine();
-        engine.play(name, def, { rate: def.rate, easing: def.easing, intensity: 1 }, 0.37, true);
+        engine.play(name, def, { golpe: 1, easing: def.easing, intensity: 1 });
         for (const beat of [3, 4, 5, 17]) {
             assert.deepEqual(engine.compute(5, beat).intensity, [1, 1, 1, 1, 1], `${name} at beat ${beat}`);
         }
     }
 });
 
-test('effect definitions are frozen and every default and mood rate is a rate button', () => {
-    assert.throws(() => { EFFECTS.wave.rate = 9; }, TypeError);
-    assert.throws(() => { GLOW_SEQUENCES.pulse.rate = 9; }, TypeError);
-    for (const def of [...Object.values(EFFECTS), ...Object.values(GLOW_SEQUENCES)]) assert.ok(RATES.includes(def.rate));
-    for (const rate of Object.values(PATTERN_RATES)) assert.ok(RATES.includes(rate));
-    for (const [name, mood] of Object.entries(MOODS)) {
-        for (const layer of ['color', 'movement', 'glow']) assert.ok(RATES.includes(mood.rates[layer]), `${name} ${layer}`);
+test('effect definitions are frozen and only pulse, strobe, breathe and wave play more than one step per golpe', () => {
+    assert.throws(() => { EFFECTS.wave.stepsPerGolpe = 9; }, TypeError);
+    assert.throws(() => { GLOW_SEQUENCES.pulse.stepsPerGolpe = 9; }, TypeError);
+    const multiStep = [...Object.entries(EFFECTS), ...Object.entries(GLOW_SEQUENCES)]
+        .filter(([, def]) => 'stepsPerGolpe' in def)
+        .map(([name, def]) => [name, def.stepsPerGolpe]);
+    assert.deepEqual(multiStep, [['wave', 8], ['breathe', 2], ['pulse', 2], ['strobe', 2]]);
+    for (const [name, steps] of multiStep) {
+        const def = EFFECTS[name] ?? GLOW_SEQUENCES[name];
+        assert.equal(def.sequence.length, steps, `${name}: one golpe is its whole sequence`);
     }
 });
 
@@ -413,7 +416,7 @@ test('every mood easing is a panel easing; tension glow plays Pulsada fuerte', a
     const name = GLOW_MODE_SEQUENCE[tension.glow] ?? tension.glow;
     const def = GLOW_SEQUENCES[name];
     const engine = new GlowEngine();
-    engine.play(name, def, { rate: tension.rates.glow, easing: tension.easings.glow ?? def.easing, intensity: 1 }, 0, true);
+    engine.play(name, def, { golpe: 1, easing: tension.easings.glow ?? def.easing, intensity: 1 });
     const highlighted = EASING_MODES.find(m => sameCurve(m.curve, engine.active.easing));
     assert.equal(highlighted.label, 'Pulsada fuerte');
     assert.notEqual(def.easing, tension.easings.glow, 'the mood overrides pulse\'s own curve');

@@ -1,12 +1,12 @@
 // --- Color Sequencer: pattern-based color cycling for columns ---
-// Owns the selected colors, the pattern and the master tempo (BPM), turns the
-// colors into frames (one color index per column) and steps through the frames
-// at the pattern's rate. Independent of the movement and glow layers, which
-// read the beat from here.
+// Owns the selected colors, the pattern and the master tempo (BPM and golpe),
+// turns the colors into frames (one color index per column) and steps one frame
+// per golpe. Independent of the movement and glow layers, which read the beat
+// and the golpe from here.
 
 import { CONFIG } from './config.js';
 import { BASE_STATE } from './mood-map.js';
-import { BeatClock, LayerPhase } from './tempo.js';
+import { BeatClock, LayerPhase, DEFAULT_GOLPE } from './tempo.js';
 
 // Color indices: -1=unlit (shows the base, js/base-color.js), 0=YELLOW, 1=BLUE, 2=RED, 3=GREEN, 4=PURPLE
 const COLOR_NAMES = ['YELLOW', 'BLUE', 'RED', 'GREEN', 'PURPLE'];
@@ -18,10 +18,7 @@ const SPARKLE_FRAME_COUNT = 16;
 /** Pattern names in key order (Q W E R T Y). */
 export const PATTERNS = ['none', 'chase', 'carousel', 'mirror', 'fill', 'sparkle'];
 
-/** Default rate of each pattern in frames per beat (js/tempo.js), chosen at 120 BPM. */
-export const PATTERN_RATES = Object.freeze({ none: 1, chase: 2, carousel: 1, mirror: 1, fill: 2, sparkle: 1 });
-
-/** The variant each pattern plays with Shift (a variant shares its pattern's rate); none has no variant. */
+/** The variant each pattern plays with Shift; none has no variant. */
 export const PATTERN_VARIANTS = Object.freeze({
     chase: 'negative', carousel: 'reversed', mirror: 'negative', fill: 'negative', sparkle: 'negative',
 });
@@ -168,10 +165,8 @@ export class ColorSequencer {
         this.currentStep = 0;
         this._onFrameChange = null; // callback(frame, stepIndex)
         this.clock = new BeatClock(BASE_STATE.bpm, performance.now());
-        this.phase = new LayerPhase(PATTERN_RATES[BASE_STATE.pattern]);
+        this.phase = new LayerPhase(DEFAULT_GOLPE);
         this._wholeStep = 0;        // floor of the phase at the last frame change
-        this._ratePattern = null;   // pattern whose rate the phase currently runs at
-        this.patternRates = {};     // panel-chosen rate per pattern, over PATTERN_RATES
         this.resetToBase();
     }
 
@@ -233,7 +228,7 @@ export class ColorSequencer {
     }
 
     /** Todos al azar: all 5 colors in a fresh random order on every press. Only
-     *  the color selection changes; the pattern, its rate and the other layers stay. */
+     *  the color selection changes; the pattern, the tempo and the other layers stay. */
     selectAllShuffled() {
         const colors = [0, 1, 2, 3, 4];
         for (let i = colors.length - 1; i > 0; i--) {
@@ -317,22 +312,14 @@ export class ColorSequencer {
         return this.clock.beatAt(now);
     }
 
-    get rate() {
+    /** The global golpe (tempo.js GOLPES): golpes per beat, one frame each. */
+    get golpe() {
         return this.phase.rate;
     }
 
-    /** Change the pattern's frames-per-beat without moving its position.
-     *  remember keeps the rate for this pattern; a mood's rate is not kept. */
-    setRate(rate, remember = true) {
-        this.phase.setRate(rate, this.beatAt(performance.now()));
-        this._ratePattern = this.pattern;
-        if (remember) this.patternRates[this.pattern] = rate;
-    }
-
-    /** Run at the live pattern's rate once the pattern has changed. */
-    _syncPatternRate() {
-        if (this._ratePattern === this.pattern) return;
-        this.setRate(this.patternRates[this.pattern] ?? PATTERN_RATES[this.pattern] ?? 1, false);
+    /** Change the golpe without moving the pattern's position. */
+    setGolpe(golpe) {
+        this.phase.setRate(golpe, this.beatAt(performance.now()));
     }
 
     // --- Playback ---
@@ -379,9 +366,9 @@ export class ColorSequencer {
      *  while playing, the first colors after an empty list run from frame 0 at
      *  once; while paused, nothing moves until Shift+Space. */
     _regenerate() {
-        this._syncPatternRate();
         const wasEmpty = this.frames.length === 0;
         this.currentStep = 0;
+        this._wholeStep = Math.floor(this.phase.stepAt(this.beatAt(performance.now())));
         this.frames = generateFrames(this.pattern, this.selectedColors, this.variant);
         if (this.isPlaying && wasEmpty) this._restartPhase();
         this._applyCurrentFrame();

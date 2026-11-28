@@ -37,7 +37,7 @@ export function createLayerTweaks(parent, app, layer, onStop) {
 
     return function refresh() {
         const playing = app.nowPlaying()[layer];
-        const idle = playing.rate === null;
+        const idle = playing.intensity === null;
         intensity.setDisabled(idle);
         intensity.show(playing.intensity ?? 1);
     };
@@ -87,7 +87,7 @@ export function createEffectControls(sectionEl, app) {
         movementBtns.forEach((btn, i) => btn.classList.toggle('has-tweak', app.hasMovementTweak(MOVEMENTS[i])));
         const tweaked = app.tweakedMovement();
         resetBtn.disabled = !app.hasMovementTweak(tweaked);
-        resetBtn.title = `Vuelve ${MOVEMENT_WORDS[MOVEMENTS.indexOf(tweaked)]} a su velocidad, curva e intensidad originales`;
+        resetBtn.title = `Vuelve ${MOVEMENT_WORDS[MOVEMENTS.indexOf(tweaked)]} a su curva e intensidad originales`;
     }
 
     function refresh() {

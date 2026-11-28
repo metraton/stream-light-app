@@ -1,8 +1,8 @@
 // --- Effect Definitions (phase data + metadata) ---
 // Offset values are reference at 1080p, auto-scaled to viewport by the engine.
-// `rate` is the default number of sequence steps per beat (js/tempo.js), chosen
-// at 120 BPM; easing 'linear' is what the panel calls "Suave". The definitions
-// are frozen; panel tweaks live in the app.
+// Each movement plays one sequence step per golpe (js/tempo.js) unless it sets
+// stepsPerGolpe; easing 'linear' is what the panel calls "Suave". The
+// definitions are frozen; panel tweaks live in the app.
 
 export const EFFECTS = {
     wave: {
@@ -15,7 +15,7 @@ export const EFFECTS = {
             BOTTOM: [14, 8, 0, 7, 14],
         },
         sequence: ['UP', 'PEAK', 'UP', 'MAIN', 'DOWN', 'BOTTOM', 'DOWN', 'MAIN'],
-        rate: 1,
+        stepsPerGolpe: 8,
         axis: 'y',
         easing: 'linear',
     },
@@ -27,7 +27,6 @@ export const EFFECTS = {
             E2:   [-15, -7, 0, 7, 15],
         },
         sequence: ['E1', 'MAIN', 'E2', 'MAIN'],
-        rate: 1,
         axis: 'x',
         easing: 'linear',
     },
@@ -42,7 +41,6 @@ export const EFFECTS = {
             TILT_B: [12, 6, 0, -6, -12],
         },
         sequence: ['TILT_A', 'MAIN', 'TILT_B', 'MAIN'],
-        rate: 1,
         axis: 'y',
         easing: 'linear',
     },
@@ -59,14 +57,13 @@ export const EFFECTS = {
             G5: [-0.04, -0.02, 0.00, 0.02, 0.04],
         },
         sequence: ['G1', 'G2', 'G3', 'G4', 'G5', 'G4', 'G3', 'G2'],
-        rate: 1,
         axis: 'scaleY',
         easing: 'linear',
     },
     shake: {
         label: 'Shake',
         // A held tremor for the Tension mood: +/-2 px on both axes, gliding to
-        // a new position twice a beat. More amplitude or rate reads as frantic.
+        // a new position every golpe. More amplitude reads as frantic.
         phases: {
             S1: { x: [-2, 1, 0, -1, 2], y: [1, -2, 1, 2, -1] },
             S2: { x: [1, -1, 0, 1, -1], y: [-2, 1, -1, -1, 2] },
@@ -74,7 +71,6 @@ export const EFFECTS = {
             S4: { x: [-1, 2, 0, -2, 1], y: [2, -1, 2, -2, 1] },
         },
         sequence: ['S1', 'S2', 'S3', 'S4', 'S2', 'S1', 'S4', 'S3'],
-        rate: 2,
         axis: 'xy',
         easing: 'linear',
     },
@@ -86,7 +82,6 @@ export const EFFECTS = {
         // first third.
         phases: { PUNCH: 0.04 },
         sequence: ['PUNCH'],
-        rate: 1,
         axis: 'scale',
         easing: ['expDecay', 'step'],
     },

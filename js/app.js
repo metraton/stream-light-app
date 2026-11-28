@@ -7,8 +7,8 @@ import { GLOW_SEQUENCES } from './glow-sequences.js';
 import { GLOW_MODE_SEQUENCE, canonicalGlowMode } from './glow-map.js';
 import { BASE_STATE } from './mood-map.js';
 import { EASING_MAP } from './easing.js';
-import { RATES } from './tempo.js';
-import { ColorSequencer, PATTERN_RATES } from './color-sequencer.js';
+import { GOLPES } from './tempo.js';
+import { ColorSequencer } from './color-sequencer.js';
 import { BASE_CAMERA, frameLooks, nextBase, restoreBase } from './base-color.js';
 import { ColumnManager } from './columns.js';
 import { toggleScreenEffect, toggleLastScreenEffect } from './screen-stack.js';
@@ -60,8 +60,7 @@ export class StreamLightApp {
         this.currentMood = BASE_STATE.mood;
         this.baseColor = BASE_CAMERA;
         this.lastScreenEffect = null;
-        // Panel tweaks per effect ({ rate, easing, intensity }) over the frozen
-        // definitions; the color layer keeps its own in sequencer.patternRates.
+        // Panel tweaks per effect ({ easing, intensity }) over the frozen definitions.
         this.tweaks = { movement: {}, glow: {} };
         this.stagedChanges = [];
         // The rotation order (camera-rotation.js) and the cameras the browser lists now;
@@ -180,11 +179,11 @@ export class StreamLightApp {
         return layer === 'movement' ? this.effectEngine : this.glowEngine;
     }
 
-    /** What `name` plays with: the panel's tweak over the definition's defaults. */
+    /** What `name` plays with: the global golpe, and the panel's tweak over the definition's easing. */
     _settingsFor(layer, name, def) {
         const tweak = this.tweaks[layer][name] ?? {};
         return {
-            rate: tweak.rate ?? def.rate,
+            golpe: this.golpe,
             easing: tweak.easing ?? def.easing,
             intensity: tweak.intensity ?? 1,
         };
@@ -194,17 +193,19 @@ export class StreamLightApp {
         (this.tweaks[layer][name] ??= {})[field] = value;
     }
 
-    /** Set the rate (steps per beat) of what a layer plays now, keeping its
-     *  current step on the grid; the effect keeps that rate the next time it is triggered. */
-    setLayerRate(layer, rate) {
-        if (layer === 'color') {
-            this.sequencer.setRate(rate);
-        } else {
-            const engine = this._engineFor(layer);
-            if (!engine.active) return;
-            engine.setRate(rate, this._beatNow());
-            this._setTweak(layer, engine.active.name, 'rate', rate);
-        }
+    /** The global golpe (tempo.js GOLPES), held by the sequencer beside the BPM. */
+    get golpe() {
+        return this.sequencer.golpe;
+    }
+
+    /** Step every layer at `golpe` from now, each keeping its current step on the grid;
+     *  like the BPM it outlives patterns, effects, moods, presets and Escape. */
+    setGolpe(golpe) {
+        if (!GOLPES.includes(golpe)) return;
+        const beat = this._beatNow();
+        this.sequencer.setGolpe(golpe);
+        this.effectEngine.setGolpe(golpe, beat);
+        this.glowEngine.setGolpe(golpe, beat);
         this.refreshPanel();
     }
 
@@ -231,13 +232,12 @@ export class StreamLightApp {
         return this.currentMovement !== 'none' ? this.currentMovement : this.lastMovement;
     }
 
-    /** True when movement `name` plays with a rate, easing or intensity other than its definition's. */
+    /** True when movement `name` plays with an easing or intensity other than its definition's. */
     hasMovementTweak(name) {
         const def = EFFECTS[name];
         if (!def) return false;
         const settings = this._settingsFor('movement', name, def);
-        return settings.rate !== def.rate || settings.intensity !== 1
-            || JSON.stringify(settings.easing) !== JSON.stringify(def.easing);
+        return settings.intensity !== 1 || JSON.stringify(settings.easing) !== JSON.stringify(def.easing);
     }
 
     /** Forget the edited movement's tweaks; on stage it plays as defined from now on. */
@@ -250,18 +250,16 @@ export class StreamLightApp {
     _retunePlaying(layer) {
         const engine = this._engineFor(layer);
         if (!engine.active) return;
-        const { rate, easing, intensity } = this._settingsFor(layer, engine.active.name, engine.active.def);
-        engine.setRate(rate, this._beatNow());
+        const { easing, intensity } = this._settingsFor(layer, engine.active.name, engine.active.def);
         engine.setEasing(easing);
         engine.setIntensity(intensity);
     }
 
-    /** Per layer, the label of what actually plays and its rate, easing and
+    /** Per layer, the label of what actually plays and its easing and
      *  intensity; null where the layer has nothing that moves. */
     nowPlaying() {
         const fromEngine = (engine, label) => ({
             label,
-            rate: engine.active?.phase.rate ?? null,
             easing: engine.active?.easing ?? null,
             intensity: engine.active?.intensity ?? null,
         });
@@ -269,7 +267,7 @@ export class StreamLightApp {
         const patternLabel = pattern[0].toUpperCase() + pattern.slice(1) + (variant ? ' ⇄' : '');
         const staticGlow = this.currentGlowMode === 'static' ? 'Static' : 'None';
         return {
-            color: { label: patternLabel, rate: this.sequencer.rate, easing: null, intensity: null },
+            color: { label: patternLabel, easing: null, intensity: null },
             movement: fromEngine(this.effectEngine, EFFECTS[this.currentMovement]?.label ?? 'None'),
             glow: fromEngine(this.glowEngine, this.glowEngine.active?.def.label ?? staticGlow),
         };
@@ -277,12 +275,13 @@ export class StreamLightApp {
 
     /** Tweaks as plain data, for presets. */
     exportTweaks() {
-        return structuredClone({ ...this.tweaks, color: this.sequencer.patternRates });
+        return structuredClone(this.tweaks);
     }
 
-    /** Replace the tweaks with stored ones, keeping only values the panel could have set
-     *  on an effect that still exists (a removed one such as freeze is dropped, an intensity
-     *  out of range is clamped); the movement and glow playing now take them at once. */
+    /** Replace the tweaks with stored ones, keeping only values the panel could set now
+     *  on an effect that still exists: a removed effect such as freeze, a rate from before
+     *  the global golpe and the old per-pattern rates are dropped, an intensity out of range
+     *  is clamped; the movement and glow playing now take them at once. */
     importTweaks(saved) {
         this.resetTweaks();
         const defined = { movement: EFFECTS, glow: GLOW_SEQUENCES };
@@ -290,15 +289,11 @@ export class StreamLightApp {
             for (const [name, tweak] of Object.entries(saved?.[layer] ?? {})) {
                 if (!Object.hasOwn(defined[layer], name)) continue;
                 if (!tweak || typeof tweak !== 'object') continue;
-                if (RATES.includes(tweak.rate)) this._setTweak(layer, name, 'rate', tweak.rate);
                 if (isEasing(tweak.easing)) this._setTweak(layer, name, 'easing', tweak.easing);
                 if (Number.isFinite(tweak.intensity)) {
                     this._setTweak(layer, name, 'intensity', Math.min(INTENSITY_MAX, Math.max(INTENSITY_MIN, tweak.intensity)));
                 }
             }
-        }
-        for (const [pattern, rate] of Object.entries(saved?.color ?? {})) {
-            if (Object.hasOwn(PATTERN_RATES, pattern) && RATES.includes(rate)) this.sequencer.patternRates[pattern] = rate;
         }
         this._retunePlaying('movement');
         this._retunePlaying('glow');
@@ -306,7 +301,6 @@ export class StreamLightApp {
 
     resetTweaks() {
         this.tweaks = { movement: {}, glow: {} };
-        this.sequencer.patternRates = {};
     }
 
     // --- Public API (called by shortcuts) ---
@@ -352,26 +346,25 @@ export class StreamLightApp {
         this.clearMood();
     }
 
-    /** Play a movement effect (independent from color); rate and easing override its own. */
-    playMovement(effectName, rate = null, easing = null) {
-        this._dispatch(() => this._playMovement(effectName, rate, easing));
+    /** Play a movement effect (independent from color) at the golpe; easing overrides its own. */
+    playMovement(effectName, easing = null) {
+        this._dispatch(() => this._playMovement(effectName, easing));
     }
 
     stopEffect() {
         this._dispatch(() => this._stopMovement());
     }
 
-    /** Set the glow layer to a quick mode (glow-map.js); removed mode names are
-     *  translated. rate and easing override the sequence's own. */
-    setGlowMode(requestedMode, rate = null, easing = null) {
-        this._dispatch(() => this._setGlowMode(requestedMode, rate, easing));
+    /** Set the glow layer to a quick mode (glow-map.js) at the golpe; removed mode
+     *  names are translated. easing overrides the sequence's own. */
+    setGlowMode(requestedMode, easing = null) {
+        this._dispatch(() => this._setGlowMode(requestedMode, easing));
     }
 
-    _playMovement(effectName, rate, easing) {
+    _playMovement(effectName, easing) {
         const def = EFFECTS[effectName];
         if (!def) return;
         const settings = this._settingsFor('movement', effectName, def);
-        if (rate) settings.rate = rate;
         if (easing) settings.easing = easing;
         this.effectEngine.play(effectName, def, settings);
         this.currentMovement = effectName;
@@ -388,7 +381,7 @@ export class StreamLightApp {
         this.refreshPanel();
     }
 
-    _setGlowMode(requestedMode, rate, easing) {
+    _setGlowMode(requestedMode, easing) {
         const mode = canonicalGlowMode(requestedMode);
         this.currentGlowMode = mode;
         this.currentMood = null; // manual change drops the mood highlight
@@ -399,15 +392,14 @@ export class StreamLightApp {
             this.glowEngine.stop();
             this.columnManager.setAllGlow(CONFIG.glow.outerStrength > 0 ? 1 : 0.8);
         } else {
-            this.playGlowEffect(GLOW_MODE_SEQUENCE[mode] ?? mode, rate, easing);
+            this.playGlowEffect(GLOW_MODE_SEQUENCE[mode] ?? mode, easing);
         }
     }
 
-    playGlowEffect(name, rate = null, easing = null) {
+    playGlowEffect(name, easing = null) {
         const def = GLOW_SEQUENCES[name];
         if (!def) return;
         const settings = this._settingsFor('glow', name, def);
-        if (rate) settings.rate = rate;
         if (easing) settings.easing = easing;
         this.glowEngine.play(name, def, settings);
     }
@@ -419,11 +411,12 @@ export class StreamLightApp {
         this.currentMood = null;
     }
 
-    /** Apply a mood (mood-map.js): colors, pattern, movement, glow and a rate
-     *  per layer, plus the movement and glow easings it names; the BPM stays the
-     *  song's. Live, the press is a downbeat and every layer starts on it, the
-     *  color rotation from frame 0 even when it was paused. While a cue is armed
-     *  the colors and pattern go to the pending combo and the rest waits for the commit.
+    /** Apply a mood (mood-map.js): colors, pattern, movement and glow, plus the
+     *  movement and glow easings it names; the BPM and golpe stay as they are, and a
+     *  `rates` field left on an old mood object is ignored. Live, the press is a
+     *  downbeat and every layer starts on it, the color rotation from frame 0 even
+     *  when it was paused. While a cue is armed the colors and pattern go to the
+     *  pending combo and the rest waits for the commit.
      *  @param {object} mood - mood definition
      *  @param {string|null} moodKey - mood name, for the active-state highlight */
     applyMood(mood, moodKey = null) {
@@ -431,18 +424,16 @@ export class StreamLightApp {
         this.sequencer.setPattern(mood.pattern);
         if (!this.sequencer.staging) this.downbeat();
         this._dispatch(() => {
-            // A pattern pressed after the mood on the cue keeps its own rate.
-            if (this.sequencer.pattern === mood.pattern) this.sequencer.setRate(mood.rates.color, false);
             this.sequencer.play(true);
 
             if (mood.movement && mood.movement !== 'none') {
-                this._playMovement(mood.movement, mood.rates.movement, mood.easings?.movement);
+                this._playMovement(mood.movement, mood.easings?.movement);
             } else {
                 this._stopMovement();
             }
 
             if (mood.glow && mood.glow !== 'none') {
-                this._setGlowMode(mood.glow, mood.rates.glow, mood.easings?.glow);
+                this._setGlowMode(mood.glow, mood.easings?.glow);
             } else {
                 this.stopGlowEffect();
             }
@@ -488,7 +479,7 @@ export class StreamLightApp {
     }
 
     /** Return every performance layer to BASE_STATE, playing with no colors
-     *  (Escape, Reset to Defaults); the BPM stays the song's. Layout, filters, the base, rotation and
+     *  (Escape, Reset to Defaults); the BPM and golpe stay as they are. Layout, filters, the base, rotation and
      *  the FPS cap are not performance layers and stay as they are. */
     resetToBase() {
         this.sequencer.resetToBase();
@@ -502,9 +493,9 @@ export class StreamLightApp {
         if (BASE_STATE.movement === 'none') {
             this._stopMovement();
         } else {
-            this._playMovement(BASE_STATE.movement, null, null);
+            this._playMovement(BASE_STATE.movement, null);
         }
-        this._setGlowMode(BASE_STATE.glow, null, null);
+        this._setGlowMode(BASE_STATE.glow, null);
         this.currentMood = BASE_STATE.mood;
     }
 

@@ -12,7 +12,7 @@ const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 function playing(name, settings = {}) {
     const def = EFFECTS[name];
     const engine = new EffectEngine();
-    engine.play(name, def, { rate: def.rate, easing: def.easing, intensity: 1, ...settings }, 0);
+    engine.play(name, def, { golpe: 1, easing: def.easing, intensity: 1, ...settings });
     return engine;
 }
 
@@ -46,10 +46,10 @@ test('golpe de zoom punches to its full amount on every step and decays before t
     assert.ok([...offsetX, ...offsetY, ...scaleY].every(v => v === 0), 'the zoom moves nothing else');
 });
 
-test('golpe de zoom follows intensity, the rate buttons and the easing buttons', async () => {
+test('golpe de zoom follows intensity, the golpe and the easing buttons', async () => {
     const amount = EFFECTS.zoomPulse.phases.PUNCH;
     assert.ok(close(playing('zoomPulse', { intensity: 2 }).compute(COLUMN_COUNT, 1, 0).scale[0], 2 * amount));
-    assert.ok(close(playing('zoomPulse', { rate: 2 }).compute(COLUMN_COUNT, 1, 0.5).scale[0], amount), 'rate 2 punches on the half beat');
+    assert.ok(close(playing('zoomPulse', { golpe: 2 }).compute(COLUMN_COUNT, 1, 0.5).scale[0], amount), '1/2 golpe punches on the half beat');
     assert.ok(close(playing('zoomPulse', { easing: 'linear' }).compute(COLUMN_COUNT, 1, 0.25).scale[0], amount * 0.75));
 
     const { EASING_MODES, sameCurve } = await import('../js/panel/layer-controls.js');

@@ -118,7 +118,7 @@ test('each Quality or Distance click rebuilds the columns once, and the active b
     const app = {
         columnManager: { rebuild: () => counts.rebuild++, updateGlowColors() {}, updateGlowParams() {} },
         reapplyColors: () => counts.reapply++,
-        nowPlaying: () => ({ glow: { label: 'None', rate: null, easing: null, intensity: null } }),
+        nowPlaying: () => ({ glow: { label: 'None', easing: null, intensity: null } }),
         currentGlowMode: 'none', setGlowMode() {}, refreshPanel() {},
     };
     const section = document.createElement('div');

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { StreamLightApp } from '../js/app.js';
 import { BASE_STATE, MOODS } from '../js/mood-map.js';
 import { resolveShortcut } from '../js/shortcuts.js';
-import { BPM_MIN, BPM_MAX, RATES, RATE_LABELS } from '../js/tempo.js';
+import { BPM_MIN, BPM_MAX } from '../js/tempo.js';
 
 const EPS = 1e-9;
 const realNow = performance.now;
@@ -85,7 +85,7 @@ test('after a color press pattern, movement and glow share the grid, and later k
     near(app.sequencer.beatAt(pressMs), 0, 'a pattern or movement key does not move the downbeat');
     near(app.effectEngine.active.phase.stepAt(beatNow(app)), 1.3 * app.effectEngine.active.phase.rate, 'movement on the grid');
     assert.equal(app.sequencer.currentStep, 0, 'the new pattern shows at once');
-    const rate = app.sequencer.rate;
+    const rate = app.sequencer.golpe;
     clockMs = pressMs + (Math.floor(1.3 * rate + 1) / rate - 0.05) * beatMs(app);
     app.sequencer.update(clockMs);
     assert.equal(app.sequencer.currentStep, 0, 'no step before the next grid line');
@@ -149,8 +149,4 @@ test('+ and ´ change BPM by 1, by 5 with Shift, and stop at the bounds', () => 
     app.sequencer.setBPM(62);
     press(app, 'Dead', 'Quote', true);
     assert.equal(app.sequencer.bpm, 60);
-});
-
-test('rate buttons read as step length in beats, slowest first', () => {
-    assert.deepEqual(RATES.map(r => RATE_LABELS.get(r)), ['4 golpes', '2 golpes', '1 golpe', '1/2 golpe', '1/4 golpe']);
 });

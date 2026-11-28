@@ -4,12 +4,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    MAX_PHRASE_LENGTH, PHRASES_KEY, SEED_PHRASES, FADE_MS, TEXT_SIZE, TEXT_BAND_OPACITY,
+    MAX_PHRASE_LENGTH, PHRASES_KEY, SEED_PHRASES, FADE_MS, TEXT_SIZE,
     normalizePhrase, addPhrase, removePhrase, loadPhrases, savePhrases,
     defaultTextSettings, restoreTextSettings, fadeDuration, fadeAlpha,
     flickerEvents, flickerLevel, pulseGlow,
 } from '../js/overlay-text.js';
 import { resolveShortcut } from '../js/shortcuts.js';
+import { installFakeDom } from './helpers/fake-dom.mjs';
+import { createTextControls } from '../js/panel/text-controls.js';
 
 function memoryStorage(initial = {}) {
     const items = new Map(Object.entries(initial));
@@ -53,26 +55,68 @@ test('corrupt stored phrases fall back to the seeds; invalid and duplicate entri
         assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: text })), SEED_PHRASES, text);
     }
     const stored = JSON.stringify(['A', ' a ', '', 7, 'z'.repeat(MAX_PHRASE_LENGTH + 1), 'B']);
-    assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: stored })), ['A', 'B']);
+    assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: stored })), ['A', 'B', 'STREAM LIGHT']);
+});
+
+test('STREAM LIGHT is a seed beside FLASH LIGHT and CANDLE LIGHT', () => {
+    assert.deepEqual(SEED_PHRASES, ['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT']);
+    assert.equal(defaultTextSettings().phrase, 'FLASH LIGHT');
+});
+
+test('a list saved before STREAM LIGHT gets it once, never twice, and not again after it is deleted', () => {
+    const storage = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['FLASH LIGHT', 'ENCORE']) });
+    assert.deepEqual(loadPhrases(storage), ['FLASH LIGHT', 'ENCORE', 'STREAM LIGHT'], 'added to the old list');
+    assert.deepEqual(loadPhrases(storage), ['FLASH LIGHT', 'ENCORE', 'STREAM LIGHT'], 'not duplicated on reload');
+    savePhrases(removePhrase(loadPhrases(storage), 'STREAM LIGHT'), storage);
+    assert.deepEqual(loadPhrases(storage), ['FLASH LIGHT', 'ENCORE'], 'a deletion holds');
+
+    const already = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['stream light', 'B']) });
+    assert.deepEqual(loadPhrases(already), ['stream light', 'B'], 'a list holding it in any case keeps one copy');
+
+    const fresh = memoryStorage();
+    savePhrases(removePhrase(loadPhrases(fresh), 'STREAM LIGHT'), fresh);
+    assert.deepEqual(loadPhrases(fresh), ['FLASH LIGHT', 'CANDLE LIGHT'], 'a new user deleting it keeps it deleted');
 });
 
 test('a preset without text settings loads the defaults; invalid fields fall back one by one', () => {
     assert.deepEqual(restoreTextSettings(undefined), defaultTextSettings());
     const restored = restoreTextSettings({
         phrase: '  CANDLE LIGHT ', colorMode: 'rainbow', customColor: 0x123456,
-        size: 'big', band: 'yes', bandOpacity: 0.3, position: 'top', beat: 'flicker',
+        size: 'big', position: 'top', beat: 'flicker',
     });
     assert.deepEqual(restored, {
         ...defaultTextSettings(),
-        phrase: 'CANDLE LIGHT', customColor: 0x123456, bandOpacity: 0.3, position: 'top', beat: 'flicker',
+        phrase: 'CANDLE LIGHT', customColor: 0x123456, position: 'top', beat: 'flicker',
     });
 });
 
-test('a stored size or band opacity outside the narrowed slider ranges loads clamped, not reset', () => {
-    const restored = restoreTextSettings({ size: 320, bandOpacity: 1 });
-    assert.equal(restored.size, TEXT_SIZE.max);
-    assert.equal(restored.bandOpacity, TEXT_BAND_OPACITY.max);
+test('the text has no band: settings carry none, and stored band fields load and are dropped', () => {
+    assert.deepEqual(Object.keys(defaultTextSettings()).sort(), ['beat', 'colorMode', 'customColor', 'phrase', 'position', 'size']);
+    assert.deepEqual(restoreTextSettings({ band: true, bandOpacity: 0.8, size: 200 }), { ...defaultTextSettings(), size: 200 });
+});
+
+test('a stored size outside the narrowed slider range loads clamped, not reset', () => {
+    assert.equal(restoreTextSettings({ size: 320 }).size, TEXT_SIZE.max);
     assert.equal(restoreTextSettings({ size: 60 }).size, TEXT_SIZE.min);
+});
+
+test('the Texto section has no Banda button and no opacity control, and lists STREAM LIGHT', () => {
+    const document = installFakeDom();
+    globalThis.localStorage = memoryStorage();
+    try {
+        const app = { overlay: { visible: false, refresh() {}, setVisible() {} }, toggleOverlay() {}, refreshPanel() {} };
+        const section = document.createElement('div');
+        createTextControls(section, app);
+        const words = section.findAll('btn-grid').flatMap(row => row.children.map(b => b.textContent));
+        assert.equal(words.includes('Banda'), false);
+        const sliderLabels = section.querySelectorAll('.slider-row').map(row => row.children[0].textContent);
+        assert.deepEqual(sliderLabels, ['Tamaño']);
+        assert.equal(section.textContent.toLowerCase().includes('opacidad'), false);
+        const chips = section.querySelectorAll('.phrase-chip').map(chip => chip.children[0].textContent);
+        assert.deepEqual(chips, ['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT']);
+    } finally {
+        delete globalThis.localStorage;
+    }
 });
 
 test('a full fade lasts FADE_MS and a reversed one only the distance already covered', () => {

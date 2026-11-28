@@ -43,14 +43,8 @@ test('the tuned base values', () => {
     });
     assert.equal(BASE_STATE.bpm, 120);
     assert.deepEqual(MOOD_QUICK.map(({ mood }) => mood), Object.keys(MOODS));
-    assert.deepEqual(MOODS.calm, {
-        colors: [1], pattern: 'none', movement: 'wave', glow: 'breathe',
-        rates: { color: 1, movement: 1, glow: 0.5 },
-    });
-    assert.deepEqual(MOODS.groove, {
-        colors: [1, 3], pattern: 'carousel', movement: 'wave', glow: 'pulse',
-        rates: { color: 1, movement: 1, glow: 1 },
-    });
+    assert.deepEqual(MOODS.calm, { colors: [1], pattern: 'none', movement: 'wave', glow: 'breathe' });
+    assert.deepEqual(MOODS.groove, { colors: [1, 3], pattern: 'carousel', movement: 'wave', glow: 'pulse' });
 });
 
 test('the render cap starts at the 30 fps of the stream and still cycles 60, Monitor, 30', () => {
@@ -73,19 +67,23 @@ test('Reset to Defaults with no saved layout returns every base field to the loa
     Object.assign(CONFIG.glow, { distance: 19, outerStrength: 6, quality: 0.1 });
     CONFIG.text.size = DEFAULTS.text.size + 10;
     const app = new StreamLightApp();
-    app._setTweak('movement', 'wave', 'rate', 4);
+    app._setTweak('movement', 'wave', 'easing', 'step');
+    app.setGolpe(2);
 
     resetToDefaults(app, memoryStorage());
     assert.deepEqual(baseOf(CONFIG), { ...LOADED, columns: { ...LOADED.columns, rotationSteps } });
     assert.deepEqual(app.tweaks, { movement: {}, glow: {} });
+    assert.equal(app.golpe, 2, 'the golpe is global like the BPM');
 });
 
-test('a preset with tweaks for removed movements loads and keeps only existing effects', () => {
+test('a preset with tweaks for removed movements and old rates loads and keeps only what the panel still sets', () => {
     const preset = {
         glow: { ...DEFAULTS.glow },
+        text: { ...DEFAULTS.text, band: false, bandOpacity: 0.7 },
         tweaks: {
-            movement: { freeze: { rate: 2 }, timeDelay: { rate: 1, easing: 'linear' }, wave: { rate: 2 } },
-            glow: { gone: { rate: 2 } },
+            movement: { freeze: { rate: 2 }, timeDelay: { rate: 1, easing: 'linear' }, wave: { rate: 2, easing: 'step' } },
+            glow: { gone: { rate: 2 }, pulse: { rate: 4 } },
+            color: { chase: 4, fill: 1 },
         },
     };
     const storage = memoryStorage({ 'streamlight-preset-old': JSON.stringify(preset) });
@@ -93,7 +91,9 @@ test('a preset with tweaks for removed movements loads and keeps only existing e
     try {
         const app = new StreamLightApp();
         assert.equal(loadPreset('old', app), true);
-        assert.deepEqual(app.tweaks, { movement: { wave: { rate: 2 } }, glow: {} });
+        assert.deepEqual(app.tweaks, { movement: { wave: { easing: 'step' } }, glow: {} });
+        assert.equal(app.golpe, 1);
+        assert.deepEqual(CONFIG.text, DEFAULTS.text, 'band fields are dropped');
     } finally {
         delete globalThis.localStorage;
     }

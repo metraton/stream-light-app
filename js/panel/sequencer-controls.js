@@ -2,7 +2,6 @@
 import { CONFIG } from '../config.js';
 import { GLOW_QUICK } from '../glow-map.js';
 import { MOODS, MOOD_QUICK } from '../mood-map.js';
-import { BPM_MIN, BPM_MAX } from '../tempo.js';
 import { baseName, effectiveBase, unlitTint } from '../base-color.js';
 import { hexFromInt } from '../color-sets.js';
 import { colorHex, currentSlotWords } from './color-controls.js';
@@ -235,41 +234,6 @@ export function createSequencerControls(sectionEl, app) {
     });
     moodRow.appendChild(noneBtn);
 
-    // === BPM ===
-    const bpmRow = document.createElement('div');
-    bpmRow.className = 'slider-row bpm-row';
-
-    const bpmLabel = document.createElement('label');
-    bpmLabel.textContent = 'BPM';
-
-    const bpmSlider = document.createElement('input');
-    const bpmBox = document.createElement('input');
-    bpmSlider.type = 'range';
-    bpmBox.type = 'number';
-    bpmBox.className = 'slider-value bpm-input';
-    for (const input of [bpmSlider, bpmBox]) {
-        input.min = String(BPM_MIN);
-        input.max = String(BPM_MAX);
-        input.step = '1';
-        input.value = seq.bpm;
-    }
-
-    bpmSlider.addEventListener('input', () => {
-        seq.setBPM(Number(bpmSlider.value));
-        bpmBox.value = seq.bpm;
-    });
-    bpmBox.addEventListener('change', () => {
-        const typed = Number(bpmBox.value);
-        if (bpmBox.value !== '' && Number.isFinite(typed)) seq.setBPM(typed);
-        bpmBox.value = seq.bpm;
-        bpmSlider.value = seq.bpm;
-    });
-
-    bpmRow.appendChild(bpmLabel);
-    bpmRow.appendChild(bpmSlider);
-    bpmRow.appendChild(bpmBox);
-    sectionEl.appendChild(bpmRow);
-
     // === Play/Pause: commits a cue (= Space), else pauses or resumes (= Shift+Space); the label shows the current state ===
     const transportRow = document.createElement('div');
     transportRow.className = 'btn-grid';
@@ -325,8 +289,6 @@ export function createSequencerControls(sectionEl, app) {
         updateMiniStage();
         updateStepDots();
         updatePatternPreview();
-        if (document.activeElement !== bpmBox) bpmBox.value = seq.bpm;
-        bpmSlider.value = seq.bpm;
         updatePlayBtn();
     }
 
