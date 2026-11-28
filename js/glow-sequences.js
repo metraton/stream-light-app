@@ -1,8 +1,7 @@
 // --- Glow Sequence Definitions (per-column intensity keyframes) ---
 // Each phase is an array of 5 intensity values [0-1] for columns 1-5; the
-// engine blends each sequence step into the next with the easing. A sequence
-// plays one step per golpe (js/tempo.js) unless it sets stepsPerGolpe: the
-// two-step flashes and Breathe set 2, so one golpe is one flash or one breath.
+// engine blends each sequence step into the next with the easing, one step per
+// golpe (js/tempo.js) unless stepsPerGolpe makes one golpe a whole flash or breath.
 // The definitions are frozen; panel tweaks live in the app.
 
 export const GLOW_SEQUENCES = {

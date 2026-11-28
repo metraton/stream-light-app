@@ -49,11 +49,12 @@ test('one golpe steps color, movement and glow together: at 1/4 golpe each takes
     for (const golpe of GOLPES) {
         clockMs = 5000;
         const app = stageApp();
-        press(app, 'w', 'KeyW');        // chase
-        press(app, 's', 'KeyS');        // expand
-        press(app, 'v', 'KeyV');        // alternate
+        press(app, 'w', 'KeyW');
+        press(app, 's', 'KeyS');
+        press(app, 'v', 'KeyV');
         app.setGolpe(golpe);
-        press(app, '1', 'Digit1');      // the downbeat
+        press(app, '1', 'Digit1');
+        assert.deepEqual([app.sequencer.pattern, app.currentMovement, app.currentGlowMode], ['chase', 'expand', 'alternate']);
         const pressMs = clockMs;
         const steps = () => {
             const beat = app.sequencer.beatAt(clockMs);

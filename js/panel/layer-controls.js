@@ -1,6 +1,5 @@
 // --- "Sonando ahora": what each layer plays now, with the panel's only easing ---
-// Every button acts on the effect playing now (app.nowPlaying), never on a
-// selection; the speed is the global golpe beside the BPM (tempo-controls.js).
+// Every button acts on the effect playing now (app.nowPlaying), never on a selection.
 
 const LAYERS = [
     { layer: 'color',    title: 'Color',      hasEasing: false },

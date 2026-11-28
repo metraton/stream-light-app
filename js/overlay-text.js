@@ -12,7 +12,6 @@ export const PHRASES_KEY = 'streamlight-text-phrases';
 /** Append-only: SEEDED_KEY counts how many of these a stored list has already been offered. */
 export const SEED_PHRASES = ['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT'];
 export const SEEDED_KEY = 'streamlight-text-phrases-seeded';
-// A list stored before SEEDED_KEY existed was offered the first two seeds.
 const SEEDS_BEFORE_MARKER = 2;
 
 export const NEON_COLOR = 0xE4FFA0;
@@ -84,7 +83,6 @@ export function removePhrase(phrases, text) {
     return phrases.filter(p => !samePhrase(p, text));
 }
 
-/** The stored phrase list as written, or null when there is none or it is not a list. */
 function readStoredPhrases(storage) {
     const raw = storage.getItem(PHRASES_KEY);
     if (raw === null) return null;
@@ -96,10 +94,9 @@ function readStoredPhrases(storage) {
     }
 }
 
-/** The saved phrases; the seeds when nothing was ever saved. A stored empty
- *  list stays empty, so deleting every phrase holds across reloads. A stored
- *  list gains each seed added since it was last loaded, once, and is saved
- *  with it; a seed the user deletes afterwards is never added back. */
+/** The saved phrases; the seeds when nothing was ever saved. A stored empty list stays
+ *  empty, and a stored list gains each seed added since it last loaded, once, so a
+ *  deleted seed never comes back. */
 export function loadPhrases(storage = localStorage) {
     const marker = Number(storage.getItem(SEEDED_KEY));
     const offered = Number.isInteger(marker) && marker > 0 ? marker : SEEDS_BEFORE_MARKER;

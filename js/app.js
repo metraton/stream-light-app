@@ -198,8 +198,7 @@ export class StreamLightApp {
         return this.sequencer.golpe;
     }
 
-    /** Step every layer at `golpe` from now, each keeping its current step on the grid;
-     *  like the BPM it outlives patterns, effects, moods, presets and Escape. */
+    /** Step every layer at `golpe` from now, each keeping its current step on the grid. */
     setGolpe(golpe) {
         if (!GOLPES.includes(golpe)) return;
         const beat = this._beatNow();
@@ -278,10 +277,9 @@ export class StreamLightApp {
         return structuredClone(this.tweaks);
     }
 
-    /** Replace the tweaks with stored ones, keeping only values the panel could set now
-     *  on an effect that still exists: a removed effect such as freeze, a rate from before
-     *  the global golpe and the old per-pattern rates are dropped, an intensity out of range
-     *  is clamped; the movement and glow playing now take them at once. */
+    /** Replace the tweaks with stored ones, keeping only easings and intensities of effects
+     *  that still exist (a removed one such as freeze and every old rate are dropped, an intensity
+     *  out of range is clamped); the movement and glow playing now take them at once. */
     importTweaks(saved) {
         this.resetTweaks();
         const defined = { movement: EFFECTS, glow: GLOW_SEQUENCES };
@@ -412,11 +410,10 @@ export class StreamLightApp {
     }
 
     /** Apply a mood (mood-map.js): colors, pattern, movement and glow, plus the
-     *  movement and glow easings it names; the BPM and golpe stay as they are, and a
-     *  `rates` field left on an old mood object is ignored. Live, the press is a
-     *  downbeat and every layer starts on it, the color rotation from frame 0 even
-     *  when it was paused. While a cue is armed the colors and pattern go to the
-     *  pending combo and the rest waits for the commit.
+     *  movement and glow easings it names; BPM and golpe stay, an old `rates` is
+     *  ignored. Live, the press is a downbeat and every layer starts on it, the
+     *  color rotation from frame 0 even when it was paused. While a cue is armed
+     *  the colors and pattern go to the pending combo and the rest waits for the commit.
      *  @param {object} mood - mood definition
      *  @param {string|null} moodKey - mood name, for the active-state highlight */
     applyMood(mood, moodKey = null) {
