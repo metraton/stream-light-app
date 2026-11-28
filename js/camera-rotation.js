@@ -3,9 +3,13 @@
 // that also keeps cameras not plugged in now, so a camera that comes back keeps its place.
 
 export const CAMERA_ORDER_KEY = 'streamlight-camera-order';
+/** Holds the saved order's version; '2' once its virtual cameras were disabled (loadCameraOrder). */
+export const CAMERA_ORDER_VERSION_KEY = 'streamlight-camera-order-version';
+const VIRTUAL_RULE_VERSION = '2';
 
 const isIriun = cam => cam.label.toLowerCase().includes('iriun');
-const isVirtual = cam => /obs virtual|logi capture|virtual/i.test(cam.label);
+const isVirtualLabel = label => /obs virtual|logi capture|virtual/i.test(label);
+const isVirtual = cam => isVirtualLabel(cam.label);
 
 /**
  * Browser video inputs as { key, deviceId, label }. The key is the label, so a camera keeps its
@@ -86,7 +90,8 @@ export function moveCamera(order, cameras, key, direction) {
     return moved;
 }
 
-/** The saved order, keeping the first well-formed entry per key; [] when none is saved or it is unreadable. */
+/** The saved order, first well-formed entry per key ([] when absent or unreadable); one saved before the
+ *  virtual-camera rule gets its virtual cameras disabled once and is saved back with the version marker. */
 export function loadCameraOrder(storage = localStorage) {
     let data;
     try {
@@ -95,7 +100,7 @@ export function loadCameraOrder(storage = localStorage) {
         return [];
     }
     if (!Array.isArray(data)) return [];
-    const order = [];
+    let order = [];
     const keys = new Set();
     for (const entry of data) {
         if (typeof entry?.key !== 'string' || !entry.key || typeof entry.enabled !== 'boolean') continue;
@@ -103,9 +108,14 @@ export function loadCameraOrder(storage = localStorage) {
         keys.add(entry.key);
         order.push({ key: entry.key, enabled: entry.enabled });
     }
+    if (storage.getItem(CAMERA_ORDER_VERSION_KEY) !== VIRTUAL_RULE_VERSION) {
+        order = order.map(entry => (isVirtualLabel(entry.key) ? { ...entry, enabled: false } : entry));
+        saveCameraOrder(order, storage);
+    }
     return order;
 }
 
 export function saveCameraOrder(order, storage = localStorage) {
     storage.setItem(CAMERA_ORDER_KEY, JSON.stringify(order));
+    storage.setItem(CAMERA_ORDER_VERSION_KEY, VIRTUAL_RULE_VERSION);
 }

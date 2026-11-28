@@ -9,7 +9,7 @@ import {
     EFFECTS, effectById, ASCII_RAMP, LUMA_WEIGHTS, asciiLevel, glyphIndex, xrayNegative,
     beatEnvelope, runsOnBeat, THERMAL_STOPS, thermalColor, posterize,
 } from '../js/effects-registry.js';
-import { restoreEffectStack } from '../js/effect-stack.js';
+import { restoreEffect, presetEffect } from '../js/effect-choice.js';
 import { SCREEN_EFFECTS } from '../js/screen-effects.js';
 
 const REGISTRY_SOURCE = readFileSync(new URL('../js/effects-registry.js', import.meta.url), 'utf8');
@@ -59,16 +59,14 @@ test('only an effect with tick() and a non-fixed sync runs on the beat', () => {
     }
 });
 
-test('Pixelado and Glitch are removed, and a stack still holding them loads without them', () => {
+test('Pixelado and Glitch are removed, and an old stack still holding them loads without them', () => {
     assert.equal(effectById('pixelate'), undefined);
     assert.equal(effectById('glitch'), undefined);
-    const model = restoreEffectStack({
-        global: [{ id: 'pixelate', params: { size: 10, sync: 'bar' } }, { id: 'rgbsplit', params: { amount: 12 } }],
+    const effectStack = {
+        global: [{ id: 'pixelate', params: { size: 10, sync: 'bar' } }],
         slots: [[{ id: 'glitch', params: { slices: 8 } }], [{ id: 'glitch', params: {} }, { id: 'thermal', params: { mix: 0.5 } }]],
-    });
-    assert.deepEqual(model.global.map(e => e.id), ['rgbsplit']);
-    assert.deepEqual(model.slots[0], []);
-    assert.deepEqual(model.slots[1].map(e => e.id), ['thermal']);
+    };
+    assert.deepEqual(presetEffect({ effectStack }), { id: 'thermal', params: { mix: 0.5 } });
 });
 
 const near = (actual, expected) => actual.every((v, i) => Math.abs(v - expected[i]) < 1e-9);
@@ -139,8 +137,8 @@ test('Rayos X offers Ninguno, Cian and Columna tints and defaults to the column 
 });
 
 test('a Rayos X entry saved before exposure and contrast existed restores with their defaults', () => {
-    const model = restoreEffectStack({ global: [{ id: 'xray', params: { edge: 1.2, tint: 'cyan' } }] });
-    assert.deepEqual(model.global[0].params, { exposure: XRAY.exposure, contrast: XRAY.contrast, edge: 1.2, tint: 'cyan' });
+    const entry = restoreEffect({ id: 'xray', params: { edge: 1.2, tint: 'cyan' } });
+    assert.deepEqual(entry.params, { exposure: XRAY.exposure, contrast: XRAY.contrast, edge: 1.2, tint: 'cyan' });
 });
 
 test('the ramp runs from an empty cell to distinct denser glyphs', () => {
@@ -206,7 +204,7 @@ test('ASCII offers Columna, Blanco and Original colors', () => {
 });
 
 test('an ASCII entry saved before gain and dim existed restores with their defaults', () => {
-    const model = restoreEffectStack({ global: [{ id: 'ascii', params: { size: 10, color: 'white' } }] });
+    const entry = restoreEffect({ id: 'ascii', params: { size: 10, color: 'white' } });
     const { defaults } = effectById('ascii');
-    assert.deepEqual(model.global[0].params, { size: 10, gain: defaults.gain, dim: defaults.dim, color: 'white' });
+    assert.deepEqual(entry.params, { size: 10, gain: defaults.gain, dim: defaults.dim, color: 'white' });
 });

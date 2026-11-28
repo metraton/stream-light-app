@@ -1,6 +1,5 @@
 // --- Configuration (single source of truth, mutable for live updates) ---
 import { createColorFilter } from './color-filter.js';
-import { createEffectStack } from './effect-stack.js';
 import { defaultTextSettings } from './overlay-text.js';
 
 // Deep clone helper
@@ -29,8 +28,9 @@ export const CONFIG = {
     },
     colorOrder: ['YELLOW', 'BLUE', 'RED', 'GREEN', 'PURPLE'],
     colorFilter: createColorFilter(),
-    effectStack: createEffectStack(),
-    // The Pantalla effects that are on (screen-stack.js); the screen layer holds this array, so it changes only in place.
+    // The one Efectos effect that is on sits in one of these (effect-choice.js); the columns and the
+    // screen layer hold the arrays, so they change only in place.
+    columnEffects: [],
     screenEffects: [],
     glow: {
         distance: 10,          // UI "Distance" — how far glow extends (px); buttons 6 / 10 / 14 (glow-controls.js GLOW_CHOICES)
@@ -50,7 +50,6 @@ export const DEFAULTS = {
     colors: deepClone(CONFIG.colors),
     columns: deepClone(CONFIG.columns),
     colorFilter: deepClone(CONFIG.colorFilter),
-    effectStack: deepClone(CONFIG.effectStack),
     glow: deepClone(CONFIG.glow),
     text: deepClone(CONFIG.text),
 };

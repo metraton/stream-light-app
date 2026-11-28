@@ -1,8 +1,7 @@
 // --- Column Manager (layout, creation, color management) ---
 import { CONFIG } from './config.js';
 import { effectiveFilter, isNeutral } from './color-filter.js';
-import { resolveEffects, chainKey } from './effect-stack.js';
-import { effectById, runsOnBeat } from './effects-registry.js';
+import { effectById, runsOnBeat, chainKey } from './effects-registry.js';
 import { ScreenLayer } from './screen-layer.js';
 import { computeStageLayout } from './stage-layout.js';
 
@@ -57,7 +56,7 @@ function loadColorMatrix(cm, settings) {
 export class ColumnManager {
     constructor(pixiApp) {
         this.pixiApp = pixiApp;
-        // Every column and glow is drawn into this layer, which runs the Pantalla
+        // Every column and glow is drawn into this layer, which runs the screen
         // effects; it outlives rebuild(), so the effects survive a layout change.
         this.screenLayer = new ScreenLayer(pixiApp, CONFIG.screenEffects);
         this.videoElement = null;
@@ -201,15 +200,9 @@ export class ColumnManager {
         // default white tint, which is overwritten synchronously by the frame.
     }
 
-    // --- Filters: color adjust (global + per-color offset), then the color's effects ---
-    /**
-     * Give every column the filter chain of the color it currently shows:
-     * [color adjust, ...effects]. Adjust and effects are looked up by color slot
-     * in CONFIG.colorOrder, not by column position, because the sequencer moves
-     * colors between columns. The `filters` array is replaced only when the chain
-     * changes; otherwise the existing filters get new uniforms. Each filter is a
-     * render pass, so a neutral adjust is left out and an empty chain is null.
-     */
+    // --- Filters: color adjust (global + per-color offset), then the column effect ---
+    /** Give every column [color adjust of the color slot it shows, ...CONFIG.columnEffects with its color],
+     *  replacing `filters` only when the chain changes; a neutral adjust and an empty chain cost no pass. */
     applyFilters() {
         for (let i = 0; i < this.columns.length; i++) {
             const col = this.columns[i];
@@ -220,7 +213,7 @@ export class ColumnManager {
             const adjust = !isNeutral(settings);
             if (adjust) loadColorMatrix(col.colorMatrix, settings);
 
-            const effects = resolveEffects(CONFIG.effectStack, slot);
+            const effects = CONFIG.columnEffects;
             const context = { color: slot === -1 ? null : CONFIG.colors[colorName] };
             const effectFilters = effects.map(({ id, params }) => this._effectFilter(col, id, params, context));
             col.beatEffects = effects.flatMap(({ id, params }, index) => {

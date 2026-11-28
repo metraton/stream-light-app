@@ -1,11 +1,10 @@
-// --- Screen layer: the container every column and glow is drawn into, and the Pantalla effects on it ---
+// --- Screen layer: the container every column and glow is drawn into, and the screen effects on it ---
 // The effects are filters on this one container, so each is one pass over the
 // whole frame however many columns there are. With none on, `filters` is null
 // and the layer costs what a plain container does. A filter lives only while
 // its effect is on: turning the effect off destroys it and frees its GPU memory.
 import { screenEffectById } from './screen-effects.js';
-import { runsOnBeat } from './effects-registry.js';
-import { chainKey } from './effect-stack.js';
+import { runsOnBeat, chainKey } from './effects-registry.js';
 
 export class ScreenLayer {
     /** A layer added to `pixiApp`'s stage that runs the effects in `list` (CONFIG.screenEffects). */

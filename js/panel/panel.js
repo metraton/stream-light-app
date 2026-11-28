@@ -13,7 +13,7 @@ import { createPresetControls } from './preset-manager.js';
 import { createEffectControls } from './effect-controls.js';
 import { createNowPlaying } from './layer-controls.js';
 import { createTempoControls } from './tempo-controls.js';
-import { createScreenControls } from './screen-controls.js';
+import { createEffectChoiceControls } from './effect-choice-controls.js';
 import { createTextControls } from './text-controls.js';
 import { createCameraControls } from './camera-controls.js';
 
@@ -22,7 +22,7 @@ const SECTION_DEFS = [
     { key: 'text',      title: 'Texto',     open: false },
     { key: 'colors',    title: 'Colores',   open: false },
     { key: 'filters',   title: 'Color',     open: false },
-    { key: 'screen',    title: 'Pantalla',  open: false },
+    { key: 'fx',        title: 'Efectos',   open: false },
     { key: 'cameras',   title: 'Cámaras',   open: false },
     { key: 'layout',    title: 'Layout',    open: false },
     { key: 'effects',   title: 'Movimiento', open: false },
@@ -113,13 +113,13 @@ export class ControlPanel {
                     const tempo = createTempoControls(contentEl, this.app);
                     const nowPlaying = createNowPlaying(contentEl, this.app);
                     const sequencer = createSequencerControls(contentEl, this.app);
-                    // Movimiento, Glow, Texto and Pantalla follow the app however it was
+                    // Movimiento, Glow, Texto and Efectos follow the app however it was
                     // changed: every key, button and mood ends in refreshPanel.
                     const movement = () => this._movementRefresh?.();
                     const glow = () => this._glowRefresh?.();
                     const text = () => this._textRefresh?.();
-                    const screen = () => this._screenRefresh?.();
-                    this._sequencerRefresh = () => { tempo(); nowPlaying(); sequencer(); movement(); glow(); text(); screen(); };
+                    const fx = () => this._fxRefresh?.();
+                    this._sequencerRefresh = () => { tempo(); nowPlaying(); sequencer(); movement(); glow(); text(); fx(); };
                     break;
                 }
                 case 'text':
@@ -140,8 +140,8 @@ export class ControlPanel {
                 case 'filters':
                     this._filterRefresh = createFilterControls(contentEl, this.app);
                     break;
-                case 'screen':
-                    this._screenRefresh = createScreenControls(contentEl, this.app);
+                case 'fx':
+                    this._fxRefresh = createEffectChoiceControls(contentEl, this.app);
                     break;
                 case 'glow':
                     this._glowRefresh = createGlowControls(contentEl, this.app);

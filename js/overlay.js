@@ -1,6 +1,6 @@
 // --- Text overlay: the on-demand phrase (key 9), drawn above the screen layer ---
 // The container is a direct child of the stage, added after the screen layer's
-// container, so the Pantalla filters never reach it; moveToTop() restores that
+// container, so the screen effects never reach it; moveToTop() restores that
 // order after anything else is added to the stage.
 import { CONFIG } from './config.js';
 import {

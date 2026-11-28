@@ -10,7 +10,7 @@ import { BASE_STATE, MOODS, MOOD_QUICK } from '../js/mood-map.js';
 import { StreamLightApp } from '../js/app.js';
 import { resetToDefaults, loadPreset } from '../js/panel/preset-manager.js';
 
-const BASE_FIELDS = ['colors', 'columns', 'colorFilter', 'effectStack', 'glow', 'text'];
+const BASE_FIELDS = ['colors', 'columns', 'colorFilter', 'glow', 'text'];
 
 function baseOf(config) {
     return structuredClone(Object.fromEntries(BASE_FIELDS.map(key => [key, config[key]])));
@@ -30,7 +30,7 @@ const LOADED = baseOf(CONFIG);
 test('DEFAULTS holds exactly the base fields of CONFIG as loaded', () => {
     assert.deepEqual(Object.keys(DEFAULTS).sort(), [...BASE_FIELDS].sort());
     assert.deepEqual(baseOf(DEFAULTS), LOADED);
-    assert.deepEqual(CONFIG.screenEffects, []);
+    assert.deepEqual([CONFIG.columnEffects, CONFIG.screenEffects], [[], []]);
 });
 
 test('the tuned base values', () => {

@@ -1,4 +1,4 @@
-// --- One effect's param controls, shared by the Color effects and Pantalla ---
+// --- One effect's param controls, for the Efectos section ---
 import { createSlider } from './slider.js';
 
 /** A group titled with the effect: a slider per numeric param and a button row per choice;

@@ -120,3 +120,29 @@ test('the order round-trips through storage, and a bad stored value loads as emp
     const messy = [{ key: 'a', enabled: true }, { key: 'a', enabled: false }, { key: '', enabled: true }, { key: 'b' }, null];
     assert.deepEqual(loadCameraOrder(memoryStorage({ [CAMERA_ORDER_KEY]: JSON.stringify(messy) })), [{ key: 'a', enabled: true }]);
 });
+
+test('a list saved before the virtual-camera rule loads once with its virtual cameras disabled', () => {
+    const saved = [
+        { key: 'Iriun Webcam', enabled: true },
+        { key: 'Logi Capture', enabled: true },
+        { key: 'OBS Virtual Camera', enabled: true },
+        { key: 'Logitech StreamCam', enabled: false },
+    ];
+    const storage = memoryStorage({ [CAMERA_ORDER_KEY]: JSON.stringify(saved) });
+    const expected = [
+        { key: 'Iriun Webcam', enabled: true },
+        { key: 'Logi Capture', enabled: false },
+        { key: 'OBS Virtual Camera', enabled: false },
+        { key: 'Logitech StreamCam', enabled: false },
+    ];
+    assert.deepEqual(loadCameraOrder(storage), expected);
+    assert.deepEqual(JSON.parse(storage.getItem(CAMERA_ORDER_KEY)), expected, 'the migrated list is saved');
+});
+
+test('after the migration a virtual camera the user turns back on stays on', () => {
+    const saved = [{ key: 'OBS Virtual Camera', enabled: true }];
+    const storage = memoryStorage({ [CAMERA_ORDER_KEY]: JSON.stringify(saved) });
+    loadCameraOrder(storage);
+    saveCameraOrder(setCameraEnabled(loadCameraOrder(storage), 'OBS Virtual Camera', true), storage);
+    assert.deepEqual(loadCameraOrder(storage), [{ key: 'OBS Virtual Camera', enabled: true }]);
+});

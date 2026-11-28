@@ -1,22 +1,15 @@
-// --- Color panel: global filter ("Todos") plus a per-color offset, and per-color effects ---
+// --- Color panel: global filter ("Todos") plus a per-color offset ---
 // Click a chip to edit it, Shift+click to add or remove colors from the
 // selection, double click to clear a color's offset (on "Todos": reset the
-// global value). A dot marks a color with its own offset and a star a color
-// with effects. Reset does the dots for every color at once, Reset efectos the
-// stars; the hex colors are not part of the filter. The effect buttons and
-// sliders act on the same selection as the adjust sliders.
+// global value). A dot marks a color with its own offset; Reset clears the dots
+// for every color at once. The hex colors are not part of the filter.
 import { CONFIG } from '../config.js';
 import {
     FILTER_DEFS, NEUTRAL_FILTER, GLOBAL_SELECTION,
     readSelection, writeSelection, hasOffset, clearOffset, resetColorFilter,
 } from '../color-filter.js';
-import {
-    hasEffect, addEffect, removeEffect, setEffectParam, clearEffects, resetEffectStack,
-} from '../effect-stack.js';
-import { EFFECTS } from '../effects-registry.js';
 import { colorHex } from './color-controls.js';
 import { createSlider } from './slider.js';
-import { createParamControls } from './effect-params.js';
 
 /** Selection after a click on `slot` (null = "Todos"); Shift toggles the color in a multi-selection. */
 function nextSelection(selection, slot, shiftKey) {
@@ -26,18 +19,12 @@ function nextSelection(selection, slot, shiftKey) {
     return next.length === 0 ? GLOBAL_SELECTION : next;
 }
 
-/** The effect-stack targets of a selection: null ("Todos") for GLOBAL_SELECTION, else the slots. */
-const targetsOf = selection => (selection.length === 0 ? [null] : selection);
-
-const hasAnyEffect = (stack, target) => EFFECTS.some(({ id }) => hasEffect(stack, target, id));
-
 /**
- * Builds the chip row, the adjust sliders, Reset, and the effects block in `sectionEl`.
- * @returns {Function} refresh: redraws swatches, markers, effect controls and slider values from CONFIG.
+ * Builds the chip row, the adjust sliders and Reset in `sectionEl`.
+ * @returns {Function} refresh: redraws swatches, markers and slider values from CONFIG.
  */
 export function createFilterControls(sectionEl, app) {
     const model = CONFIG.colorFilter;
-    const stack = CONFIG.effectStack;
     let selection = GLOBAL_SELECTION;
 
     const chipRow = document.createElement('div');
@@ -56,15 +43,10 @@ export function createFilterControls(sectionEl, app) {
         label.textContent = slot === null ? 'Todos' : String(slot + 1);
         const dot = document.createElement('span');
         dot.className = 'chip-dot';
-        const fx = document.createElement('span');
-        fx.className = 'chip-fx';
-        fx.textContent = '✦';
-        fx.title = 'Tiene efectos';
-        chip.append(swatch, label, dot, fx);
+        chip.append(swatch, label, dot);
         chip.addEventListener('click', e => {
             selection = nextSelection(selection, slot, e.shiftKey);
             buildSliders();
-            buildEffects();
             refresh();
         });
         chip.addEventListener('dblclick', () => {
@@ -75,7 +57,7 @@ export function createFilterControls(sectionEl, app) {
             refresh();
         });
         chipRow.appendChild(chip);
-        return { chip, swatch, dot, fx, slot };
+        return { chip, swatch, dot, slot };
     });
 
     const resetRow = document.createElement('div');
@@ -91,54 +73,6 @@ export function createFilterControls(sectionEl, app) {
     });
     resetRow.appendChild(resetBtn);
     sectionEl.appendChild(resetRow);
-
-    const effectsTitle = document.createElement('div');
-    effectsTitle.className = 'subhead';
-    effectsTitle.textContent = 'Efectos';
-    sectionEl.appendChild(effectsTitle);
-
-    const effectButtons = document.createElement('div');
-    effectButtons.className = 'btn-flow';
-    sectionEl.appendChild(effectButtons);
-    const noneBtn = document.createElement('button');
-    noneBtn.textContent = 'None';
-    noneBtn.title = 'Quita todos los efectos de la selección';
-    noneBtn.addEventListener('click', () => {
-        for (const target of targetsOf(selection)) clearEffects(stack, target);
-        effectsChanged();
-    });
-    effectButtons.appendChild(noneBtn);
-    const toggles = EFFECTS.map(({ id, label }) => {
-        const btn = document.createElement('button');
-        btn.textContent = label;
-        btn.title = 'Activa o quita el efecto en la selección';
-        btn.addEventListener('click', () => {
-            const targets = targetsOf(selection);
-            const turnOn = !hasEffect(stack, targets[0], id);
-            for (const target of targets) {
-                if (turnOn) addEffect(stack, target, id);
-                else removeEffect(stack, target, id);
-            }
-            effectsChanged();
-        });
-        effectButtons.appendChild(btn);
-        return { btn, id };
-    });
-
-    const effectParamBox = document.createElement('div');
-    sectionEl.appendChild(effectParamBox);
-
-    const effectsResetRow = document.createElement('div');
-    effectsResetRow.className = 'field-row';
-    const effectsResetBtn = document.createElement('button');
-    effectsResetBtn.textContent = 'Reset efectos';
-    effectsResetBtn.title = 'Quita los efectos de Todos y de cada color';
-    effectsResetBtn.addEventListener('click', () => {
-        resetEffectStack(stack);
-        effectsChanged();
-    });
-    effectsResetRow.appendChild(effectsResetBtn);
-    sectionEl.appendChild(effectsResetRow);
 
     let sliders = [];
 
@@ -162,43 +96,14 @@ export function createFilterControls(sectionEl, app) {
         }));
     }
 
-    function effectsChanged() {
-        app.columnManager.applyFilters();
-        buildEffects();
-        refreshChips();
-    }
-
-    /** Write one param to every selected target that runs effect `id`. */
-    function writeEffectParam(targets, id, key, value) {
-        for (const target of targets) setEffectParam(stack, target, id, key, value);
-        app.columnManager.applyFilters();
-    }
-
-    // The params shown are those of the first selected target, like the adjust
-    // sliders; an edit goes to every selected target running that effect.
-    function buildEffects() {
-        const targets = targetsOf(selection);
-        const list = targets[0] === null ? stack.global : stack.slots[targets[0]];
-        noneBtn.classList.toggle('is-active', list.length === 0);
-        for (const { btn, id } of toggles) btn.classList.toggle('is-active', hasEffect(stack, targets[0], id));
-
-        effectParamBox.innerHTML = '';
-        for (const { id, params } of list) {
-            const effect = EFFECTS.find(def => def.id === id);
-            createParamControls(effectParamBox, effect, params,
-                (key, value) => writeEffectParam(targets, id, key, value), buildEffects);
-        }
-    }
-
     function refreshChips() {
-        for (const { chip, swatch, dot, fx, slot } of chips) {
+        for (const { chip, swatch, dot, slot } of chips) {
             const selected = slot === null ? selection.length === 0 : selection.includes(slot);
             chip.classList.toggle('is-active', selected);
             swatch.style.setProperty('--swatch', slot === null
                 ? `linear-gradient(90deg,${CONFIG.colorOrder.map(colorHex).join(',')})`
                 : colorHex(CONFIG.colorOrder[slot]));
             dot.classList.toggle('on', slot !== null && hasOffset(model, slot));
-            fx.classList.toggle('on', hasAnyEffect(stack, slot));
         }
     }
 
@@ -208,7 +113,6 @@ export function createFilterControls(sectionEl, app) {
     }
 
     buildSliders();
-    buildEffects();
     refresh();
     return refresh;
 }

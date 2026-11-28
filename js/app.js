@@ -11,7 +11,7 @@ import { GOLPES } from './tempo.js';
 import { ColorSequencer } from './color-sequencer.js';
 import { BASE_CAMERA, frameLooks, nextBase, restoreBase } from './base-color.js';
 import { ColumnManager } from './columns.js';
-import { toggleScreenEffect, toggleLastScreenEffect } from './screen-stack.js';
+import { selectEffect, toggleLastEffect, nextEffect, clearEffect } from './effect-choice.js';
 import { Overlay, loadOverlayFont } from './overlay.js';
 import { setupShortcuts } from './shortcuts.js';
 import { connectLiveBridge } from './live-bridge.js';
@@ -59,7 +59,7 @@ export class StreamLightApp {
         this.lastMovement = FIRST_MOVEMENT;
         this.currentMood = BASE_STATE.mood;
         this.baseColor = BASE_CAMERA;
-        this.lastScreenEffect = null;
+        this.lastEffect = null;
         // Panel tweaks per effect ({ easing, intensity }) over the frozen definitions.
         this.tweaks = { movement: {}, glow: {} };
         this.stagedChanges = [];
@@ -520,19 +520,34 @@ export class StreamLightApp {
         this.refreshPanel();
     }
 
-    /** Pantalla button: turn effect `id` on in place of the one that was on, or off when it is on. */
-    toggleScreenEffect(id) {
-        this.lastScreenEffect = toggleScreenEffect(CONFIG.screenEffects, id);
-        this._screenChanged();
+    /** Efectos button: turn effect `id` on in place of the one that was on, or off when it is on. */
+    selectEffect(id) {
+        this.lastEffect = selectEffect(CONFIG, id);
+        this.applyEffects();
     }
 
-    /** Key 8: turn the last selected Pantalla effect off or back on; nothing before one was selected. */
-    toggleLastScreenEffect() {
-        this.lastScreenEffect = toggleLastScreenEffect(CONFIG.screenEffects, this.lastScreenEffect);
-        this._screenChanged();
+    /** Key 8: turn the last chosen effect off or back on; nothing before one was chosen. */
+    toggleLastEffect() {
+        this.lastEffect = toggleLastEffect(CONFIG, this.lastEffect);
+        this.applyEffects();
     }
 
-    _screenChanged() {
+    /** Shift+8: turn on the effect after the current or last one in the Efectos list. */
+    nextEffect() {
+        this.lastEffect = nextEffect(CONFIG, this.lastEffect);
+        this.applyEffects();
+    }
+
+    /** Reset efectos: no effect on and none remembered, so key 8 waits for a new choice. */
+    resetEffects() {
+        clearEffect(CONFIG);
+        this.lastEffect = null;
+        this.applyEffects();
+    }
+
+    /** Redraw the columns and the screen layer after the effect or its params changed. */
+    applyEffects() {
+        this.columnManager.applyFilters();
         this.columnManager.screenLayer.apply();
         this.refreshPanel();
     }
@@ -678,7 +693,7 @@ export class StreamLightApp {
         this.panel?.refreshCameras?.();
     }
 
-    /** Refresh the panel's live views (Now Playing, sequencer, Movimiento, Glow, Texto, Pantalla) from the app's state. */
+    /** Refresh the panel's live views (Now Playing, sequencer, Movimiento, Glow, Texto, Efectos) from the app's state. */
     refreshPanel() {
         if (this.panel) this.panel.refreshSequencerUI();
     }

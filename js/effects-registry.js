@@ -1,4 +1,4 @@
-// --- Effect registry: the per-color effects a column can run after its color adjust ---
+// --- Effect registry: the column effects every column runs after its color adjust ---
 // Each effect is { id, label, defaults, params, create(params, context), update(filter, params, context) }.
 // `params` describes the panel controls: a slider ({ key, label, min, max,
 // decimals }) or a button choice ({ key, label, options: [{ value, label }] }).
@@ -7,8 +7,8 @@
 // tick(filter, params, { beatPhase, beatIndex }), called every frame only while
 // `sync` is not 'fixed' (runsOnBeat); every other effect costs nothing per frame.
 // create() and update() reach the PIXI global and the DOM only when called, so
-// the definitions load in Node for the stack tests. Every effect is one more
-// render pass, paid only by the columns whose color runs it.
+// the definitions load in Node for the tests. An effect on is one more render
+// pass per column.
 
 const WHITE = 0xffffff;
 
@@ -631,4 +631,9 @@ export const EFFECTS = [ascii, xray, rgbSplit, halftone, thermalEffect, posteriz
 /** The definition registered under `id`, undefined when there is none. */
 export function effectById(id) {
     return EFFECTS.find(effect => effect.id === id);
+}
+
+/** Identifies the filter chain of an effect list: equal keys need no new `filters` array. */
+export function chainKey(effects) {
+    return effects.map(({ id }) => id).join('+');
 }

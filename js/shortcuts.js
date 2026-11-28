@@ -1,23 +1,5 @@
-// --- Keyboard Shortcuts ---
-// |: next base for unlit columns (js/base-color.js); Shift+|: base back to Cámara
-// 1-5: toggle a color; Shift+1-5: select only that color; 6 / Shift+6: all 5 colors in a random order
-// 8: last selected Pantalla effect off / back on; 9: show / hide the text overlay (fades in and out)
-// 0 / Shift+0: next enabled camera, in the panel's Cámaras order
-// Q W E R T Y: pattern (none/chase/carousel/mirror/fill/sparkle)
-// Shift+W E R T Y: that pattern's variant (color-sequencer.js PATTERN_VARIANTS); Shift+Q is Q
-// A S D F G H J: movement (none/expand/equalizer/wave/broken/shake/zoom pulse)
-// Z X C V B N: glow (none/sweep/breathe/alternate/pulse/strobe), from js/glow-map.js
-// Shift+Z X C V B N: mood (calm/groove/build/tension/peak/mystic), from js/mood-map.js
-// <: mood None (the only key for it)
-// Backspace: cue a new combo while the live one keeps playing; colors, pattern,
-//   movement, glow and mood pressed meanwhile wait for Space (BPM stays live)
-// Space: commit the cue (unpressed movement/glow/mood go to the base state), else nothing; Shift+Space: pause/resume
-// + / ´: BPM up / down by 1, by 5 with Shift
-// Escape: back to the base state; P: panel
-//
-// resolveShortcut is the only key map: the keydown listener and the live
-// bridge (js/live-bridge.js) both run it, and serve.py suppresses a key
-// globally only when resolveShortcut binds it.
+// --- Keyboard shortcuts: the README key table as code; resolveShortcut is the only key map ---
+// The keydown listener and the live bridge (js/live-bridge.js) both run it; serve.py suppresses only keys it binds.
 
 import { GLOW_KEY_TO_MODE } from './glow-map.js';
 import { MOODS, MOOD_KEY_TO_NAME } from './mood-map.js';
@@ -82,10 +64,11 @@ export function resolveShortcut(e) {
             };
         }
 
-        // Shift+8 and Shift+9 stay unbound, so live mode never swallows them from other programs.
-        if (num === 8 && !shift) {
-            return (app) => app.toggleLastScreenEffect();
+        if (num === 8) {
+            return shift ? (app) => app.nextEffect() : (app) => app.toggleLastEffect();
         }
+
+        // Shift+9 stays unbound, so live mode never swallows it from other programs.
 
         if (num === 9 && !shift) {
             return (app) => app.toggleOverlay();

@@ -1,11 +1,11 @@
-// --- Screen effect registry: the Pantalla effects, run once over every column and glow ---
-// Same shape as the per-color registry (effects-registry.js): { id, label,
+// --- Screen effect registry: the effects run once over every column and glow ---
+// Same shape as the column registry (effects-registry.js): { id, label,
 // defaults, params, create(params, context), update(filter, params, context) },
 // plus an optional tick(filter, params, { beatPhase, beatIndex }) called every
 // frame while runsOnBeat(effect, params) holds: always for an effect with no
 // `sync` param, and unless `sync` is 'fixed' for one with it.
 // `context` is { width, height }, the stage size the filters cover.
-// SCREEN_EFFECTS order is the Pantalla button order; one effect is on at a time (screen-stack.js).
+// SCREEN_EFFECTS order is their order at the end of the Efectos list (effect-choice.js).
 import { glFilter, beatEnvelope } from './effects-registry.js';
 
 const FIXED = 'fixed';

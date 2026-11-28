@@ -407,8 +407,6 @@
 .chip-swatch { width: 18px; height: 10px; border-radius: 2px; background: var(--swatch); }
 .chip-dot { position: absolute; top: 3px; right: 4px; width: 5px; height: 5px; border-radius: 50%; }
 .chip-dot.on { background: var(--c-accent); }
-.chip-fx { font-size: 9px; color: var(--c-accent); visibility: hidden; }
-.chip-fx.on { visibility: visible; }
 
 /* Saved phrases: the phrase and its delete button travel together */
 .chip-flow { display: flex; flex-wrap: wrap; gap: var(--sp-1); }

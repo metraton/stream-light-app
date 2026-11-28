@@ -4,14 +4,13 @@
 // Filters are saved as `colorFilter` (global + per-slot offsets). A preset from
 // before that model carries `filters` (absolute per-slot values) and is
 // converted on load by migrateLegacyFilters, so its columns look the same.
-// Effects are saved as `effectStack` and Pantalla effects as `screenEffects`;
-// a preset without either loads with none of those effects on.
+// The one Efectos effect is saved as `effect`; an older preset's per-color and
+// Pantalla effects load as one of them (effect-choice.js presetEffect).
 // The text overlay's look is saved as `text`, never whether it shows; a preset
 // without it loads the default look; one without `base` loads Cámara.
 import { CONFIG, DEFAULTS } from '../config.js';
 import { restoreColorFilter, migrateLegacyFilters } from '../color-filter.js';
-import { restoreEffectStack } from '../effect-stack.js';
-import { restoreScreenStack, loadScreenStack, resetScreenStack } from '../screen-stack.js';
+import { activeEffect, clearEffect, loadEffect, presetEffect, restoreEffect } from '../effect-choice.js';
 import { restoreTextSettings } from '../overlay-text.js';
 import { activeLayoutDefault, clampLayoutFields } from '../layout-default.js';
 import { clampGlowLook } from './glow-controls.js';
@@ -30,8 +29,7 @@ export function savePreset(name, app) {
             spread: CONFIG.columns.spread,
         },
         colorFilter: restoreColorFilter(CONFIG.colorFilter),
-        effectStack: restoreEffectStack(CONFIG.effectStack),
-        screenEffects: restoreScreenStack(CONFIG.screenEffects),
+        effect: restoreEffect(activeEffect(CONFIG)),
         glow: { ...CONFIG.glow },
         text: restoreTextSettings(CONFIG.text),
         tweaks: app.exportTweaks(),
@@ -60,8 +58,7 @@ export function loadPreset(name, app) {
         } else if (data.filters) {
             Object.assign(CONFIG.colorFilter, migrateLegacyFilters(data.filters));
         }
-        Object.assign(CONFIG.effectStack, restoreEffectStack(data.effectStack));
-        loadScreenStack(CONFIG.screenEffects, data.screenEffects);
+        loadEffect(CONFIG, presetEffect(data));
         if (data.glow) {
             Object.assign(CONFIG.glow, clampGlowLook(data.glow));
         }
@@ -89,7 +86,7 @@ export function deletePreset(name) {
     localStorage.removeItem(STORAGE_PREFIX + name);
 }
 
-/** Restore colors, filters, effects, Pantalla effects, glow look, text look, every
+/** Restore colors, filters, the effect (none on), glow look, text look, every
  *  speed tweak and the base (Cámara) to their factory values, and the layout to the active layout default:
  *  the user's saved one ("Guardar como default" in Layout) when it exists, otherwise
  *  factory. The rotation is kept: the camera sets it, not the defaults. Whether the
@@ -99,8 +96,7 @@ export function resetToDefaults(app, storage = localStorage) {
     Object.assign(CONFIG.colors, DEFAULTS.colors);
     Object.assign(CONFIG.columns, DEFAULTS.columns, activeLayoutDefault(storage), { rotationSteps });
     Object.assign(CONFIG.colorFilter, restoreColorFilter(DEFAULTS.colorFilter));
-    Object.assign(CONFIG.effectStack, restoreEffectStack(DEFAULTS.effectStack));
-    resetScreenStack(CONFIG.screenEffects);
+    clearEffect(CONFIG);
     Object.assign(CONFIG.glow, DEFAULTS.glow);
     Object.assign(CONFIG.text, restoreTextSettings(DEFAULTS.text));
     app.resetTweaks();
