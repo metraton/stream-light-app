@@ -28,7 +28,6 @@
     --ctl-h: 30px;
     --key-h: 40px;
     --label-w: 72px;
-    --color-label-w: 136px;
     --value-w: 60px;
 
     position: fixed;
@@ -338,18 +337,44 @@
 .pattern-preview .step-line.current .sq { border-color: var(--c-text); }
 
 /* --- Color Hex section --- */
-.color-row { display: grid; grid-template-columns: var(--color-label-w) 40px 1fr; align-items: center; gap: var(--sp-2); }
-.color-row label { font-size: var(--fs-sm); color: var(--c-muted); }
-.color-row input[type="color"] { width: 40px; height: 26px; padding: 2px; background: var(--c-bg-1); border: 1px solid var(--c-border); border-radius: var(--radius); cursor: pointer; }
-.color-row .hex-value { font-size: var(--fs-sm); color: var(--c-muted); }
-
-.color-sets { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.control-panel .color-set { display: flex; align-items: center; gap: var(--sp-2); }
-.control-panel .color-set.is-active { background: var(--c-bg-3); border-color: var(--c-accent); color: #fff; }
-.color-set-strip { display: flex; }
-.color-set-strip span { width: 8px; height: 14px; background: var(--swatch); }
-.color-set-delete { color: var(--c-muted); }
+/* --- Colores section: set cards, the five slot tiles (keys 1-5), save and share --- */
+.color-sets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+.control-panel .color-set {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-1);
+    padding: var(--sp-2);
+    text-align: left;
+}
+.control-panel .color-set.is-active { background: var(--c-bg-3); border-color: var(--c-accent); color: var(--c-accent); }
+.color-set-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: 14px; border-radius: 2px; overflow: hidden; }
+.color-set-strip span { background: var(--swatch); }
+.color-set-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.color-set-delete { position: absolute; top: 0; right: var(--sp-1); color: var(--c-muted); }
 .color-set-delete:hover { color: var(--c-error); }
+
+.slot-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    min-height: var(--key-h);
+    padding: var(--sp-1) 0;
+    background: linear-gradient(var(--swatch) 0 14px, var(--c-bg-2) 14px);
+    border: 2px solid var(--swatch, var(--c-border));
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+.slot-tile .btn-key { margin-top: 14px; }
+.slot-hex { font-size: var(--fs-2xs); color: var(--c-muted); }
+.control-panel .slot-picker { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: none; opacity: 0; cursor: pointer; }
+
+.set-fields { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+.set-fields .set-save { grid-column: span 2; }
 .color-set-message { min-height: 14px; font-size: var(--fs-xs); color: var(--c-ok); }
 .color-set-message.error { color: var(--c-error); }
 

@@ -1,12 +1,8 @@
-// --- Color words: the Spanish name the panel shows for each color slot ---
-// Names come from the hex itself (hue and lightness buckets), never from the
-// slot id, so a color set that turns slot YELLOW orange reads "Naranja".
-
-// Below this chroma (0-255) a color reads as white, gray or black whatever its hue.
-const ACHROMATIC_CHROMA = 24;
+// --- Color words: the panel's Spanish name for each slot, taken from its hex, never from the slot id ---
+const ACHROMATIC_MAX_CHROMA = 24;
 const SALMON_MIN_LIGHTNESS = 0.75;
 
-// Upper hue bound (degrees, exclusive) of each bucket, in hue order; red wraps past 340.
+// Exclusive upper hue bound in degrees of each bucket; red wraps past 340.
 const HUE_BUCKETS = [
     [12, 'Rojo'], [40, 'Naranja'], [68, 'Amarillo'], [160, 'Verde'], [178, 'Turquesa'],
     [188, 'Cian'], [208, 'Celeste'], [250, 'Azul'], [285, 'Púrpura'], [320, 'Magenta'],
@@ -27,7 +23,6 @@ function hueOf(r, g, b, max, chroma) {
     return 60 * ((r - g) / chroma) + 240;
 }
 
-/** Relative luminance (WCAG) of a 0xRRGGBB integer or '#rrggbb', 0 for black to 1 for white. */
 function luminance(color) {
     const linear = channels(color).map(c => {
         const s = c / 255;
@@ -48,7 +43,7 @@ export function colorWord(color) {
     const min = Math.min(r, g, b);
     const chroma = max - min;
     const lightness = (max + min) / 510;
-    if (chroma < ACHROMATIC_CHROMA) {
+    if (chroma < ACHROMATIC_MAX_CHROMA) {
         if (lightness >= 0.8) return 'Blanco';
         return lightness <= 0.2 ? 'Negro' : 'Gris';
     }
@@ -57,11 +52,7 @@ export function colorWord(color) {
     return HUE_BUCKETS.find(([bound]) => hue < bound)[1];
 }
 
-/**
- * The word of each slot color, distinct within the list: slots that share a word keep
- * it plain on the most saturated one and add claro / oscuro (then muy claro / muy
- * oscuro) by luminance; anything still repeated gets its slot number.
- */
+/** Distinct words for the slot colors: a shared word stays plain on the most saturated slot, the rest add claro / oscuro by luminance. */
 export function slotWords(colors) {
     const words = colors.map(colorWord);
     for (const word of new Set(words)) {

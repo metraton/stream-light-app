@@ -1,5 +1,4 @@
-// The slice of the DOM the panel builders touch, enough to build a section and
-// click its buttons under node --test. Not a DOM: no layout, no CSS, no events beyond click.
+// The slice of the DOM the panel builders touch, enough to build a section and click it under node --test.
 
 class FakeClassList {
     constructor() { this.names = new Set(); }
@@ -67,16 +66,14 @@ class FakeElement {
         if (!this.listeners.has(type)) this.listeners.set(type, []);
         this.listeners.get(type).push(handler);
     }
-    /** Run this element's `type` listeners with a plain event (no bubbling). */
     fire(type) {
         const event = { shiftKey: false, target: this, stopPropagation() {}, preventDefault() {} };
         (this.listeners.get(type) ?? []).forEach(h => h(event));
     }
     click() { this.fire('click'); }
 
-    /** Elements below this one, depth first, that carry class `name`. */
-    findAll(name) {
-        return this.children.flatMap(c => [...(c.classList.contains(name) ? [c] : []), ...c.findAll(name)]);
+    findAll(className) {
+        return this.children.flatMap(c => [...(c.classList.contains(className) ? [c] : []), ...c.findAll(className)]);
     }
     querySelector(selector) {
         if (!selector.startsWith('.')) throw new Error(`fake DOM supports only .class selectors, got ${selector}`);

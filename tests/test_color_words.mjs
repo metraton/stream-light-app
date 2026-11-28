@@ -1,4 +1,3 @@
-// The Spanish color words the panel shows, derived from each slot's hex. Run: node --test tests/test_color_words.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { colorWord, slotWords } from '../js/color-words.js';

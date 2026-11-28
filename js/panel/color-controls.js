@@ -1,4 +1,4 @@
-// --- Color Controls (Color Hex): one picker per color, then the color sets ---
+// --- Color Controls (Colores): the color sets, then the five slot colors, then save and share ---
 import { CONFIG } from '../config.js';
 import {
     BUILTIN_SETS, NAME_MAX_LENGTH, hexFromInt,
@@ -30,49 +30,62 @@ function writeColors(colors) {
     CONFIG.colorOrder.forEach((name, slot) => { CONFIG.colors[name] = intFromHex(colors[slot]); });
 }
 
+function subhead(text) {
+    const el = document.createElement('div');
+    el.className = 'subhead';
+    el.textContent = text;
+    return el;
+}
+
+/** One tile per slot, laid out like keys 1-5: key, word and hex over the swatch, with the native picker over the whole tile. */
+function createSlotTile(name, slot, onPick) {
+    const tile = document.createElement('label');
+    tile.className = 'slot-tile';
+    const key = document.createElement('span');
+    key.className = 'btn-key';
+    key.textContent = String(slot + 1);
+    const word = document.createElement('span');
+    word.className = 'btn-word';
+    const hex = document.createElement('span');
+    hex.className = 'slot-hex';
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.className = 'slot-picker';
+    picker.addEventListener('input', () => onPick(picker.value));
+    tile.append(key, word, hex, picker);
+    return { name, tile, word, hex, picker };
+}
+
 /**
- * Builds one picker per color and the "Sets de colores" control.
+ * Builds the Colores section: the color sets, the five slot tiles, then save and share.
  * @param {Function} onColorsChange called after the colors change, so every panel swatch redraws.
- * @returns {Function} refresh: shows CONFIG.colors in the pickers and marks the matching set.
+ * @returns {Function} refresh: shows CONFIG.colors in the tiles and marks the matching set.
  */
 export function createColorControls(sectionEl, app, onColorsChange) {
-    const rows = CONFIG.colorOrder.map(name => {
-        const row = document.createElement('div');
-        row.className = 'color-row';
-
-        const label = document.createElement('label');
-
-        const picker = document.createElement('input');
-        picker.type = 'color';
-
-        const hexDisplay = document.createElement('span');
-        hexDisplay.className = 'hex-value';
-
-        picker.addEventListener('input', () => {
-            CONFIG.colors[name] = intFromHex(picker.value);
-            app.reapplyColors();
-            onColorsChange();
-        });
-
-        row.appendChild(label);
-        row.appendChild(picker);
-        row.appendChild(hexDisplay);
-        sectionEl.appendChild(row);
-        return { name, label, picker, hexDisplay };
-    });
+    const tiles = CONFIG.colorOrder.map((name, slot) => createSlotTile(name, slot, value => {
+        CONFIG.colors[name] = intFromHex(value);
+        app.reapplyColors();
+        onColorsChange();
+    }));
+    const tileRow = document.createElement('div');
+    tileRow.className = 'btn-grid slot-tiles';
+    tileRow.append(...tiles.map(({ tile }) => tile));
 
     const refreshSets = createSetControls(sectionEl, colors => {
         writeColors(colors);
         app.reapplyColors();
         onColorsChange();
-    });
+    }, tileRow);
 
     function refresh() {
         const words = currentSlotWords();
-        rows.forEach(({ name, label, picker, hexDisplay }, slot) => {
-            label.textContent = `${slot + 1} ${words[slot]}`;
-            picker.value = colorHex(name);
-            hexDisplay.textContent = picker.value;
+        tiles.forEach(({ name, tile, word, hex, picker }, slot) => {
+            const value = colorHex(name);
+            tile.style.setProperty('--swatch', value);
+            tile.title = `${slot + 1} ${words[slot]} ${value} — clic para elegir otro color`;
+            word.textContent = words[slot];
+            hex.textContent = value;
+            picker.value = value;
         });
         refreshSets();
     }
@@ -82,15 +95,11 @@ export function createColorControls(sectionEl, app, onColorsChange) {
 }
 
 /**
- * Builds the set buttons, the save row and the share-code row.
+ * Builds the set cards, then `slotEditor`, then the save and share fields.
  * @param {Function} applyColors takes five '#rrggbb' and makes them live.
  * @returns {Function} refresh: marks the set equal to the current colors.
  */
-function createSetControls(sectionEl, applyColors) {
-    const header = document.createElement('div');
-    header.className = 'subhead';
-    header.textContent = 'Sets de colores';
-
+function createSetControls(sectionEl, applyColors, slotEditor) {
     const list = document.createElement('div');
     list.className = 'color-sets';
 
@@ -99,10 +108,8 @@ function createSetControls(sectionEl, applyColors) {
     nameInput.placeholder = 'Nombre del set...';
     nameInput.maxLength = NAME_MAX_LENGTH;
     const saveBtn = document.createElement('button');
+    saveBtn.className = 'set-save';
     saveBtn.textContent = 'Guardar';
-    const saveRow = document.createElement('div');
-    saveRow.className = 'field-row';
-    saveRow.append(nameInput, saveBtn);
 
     const codeInput = document.createElement('input');
     codeInput.type = 'text';
@@ -111,14 +118,19 @@ function createSetControls(sectionEl, applyColors) {
     copyBtn.textContent = 'Copiar';
     const loadBtn = document.createElement('button');
     loadBtn.textContent = 'Cargar';
-    const shareRow = document.createElement('div');
-    shareRow.className = 'field-row';
-    shareRow.append(codeInput, copyBtn, loadBtn);
+
+    const fields = document.createElement('div');
+    fields.className = 'set-fields';
+    fields.append(nameInput, saveBtn, codeInput, copyBtn, loadBtn);
 
     const message = document.createElement('div');
     message.className = 'color-set-message';
 
-    sectionEl.append(header, list, saveRow, shareRow, message);
+    sectionEl.append(
+        subhead('Sets de colores'), list,
+        subhead('Colores del set'), slotEditor,
+        subhead('Guardar y compartir'), fields, message,
+    );
 
     let entries = [];
 
@@ -144,6 +156,7 @@ function createSetControls(sectionEl, applyColors) {
             strip.appendChild(swatch);
         }
         const label = document.createElement('span');
+        label.className = 'color-set-name';
         label.textContent = set.name;
         btn.append(strip, label);
         btn.addEventListener('click', () => {

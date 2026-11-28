@@ -34,7 +34,6 @@ function colorButtonHex(i) {
     return slotHex(idx);
 }
 
-/** The word of color button `i`: the current color of its slot, so it follows sets and hex edits. */
 function colorButtonWord(i, words) {
     const idx = COLOR_INDICES[i];
     return idx === 99 ? ALL_COLORS_WORD : words[idx];

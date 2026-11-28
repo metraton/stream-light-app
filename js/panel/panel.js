@@ -19,7 +19,7 @@ import { createCameraControls } from './camera-controls.js';
 const SECTION_DEFS = [
     { key: 'sequencer', title: 'Sequencer', open: true },
     { key: 'text',      title: 'Texto',     open: false },
-    { key: 'colors',    title: 'Color Hex', open: false },
+    { key: 'colors',    title: 'Colores',   open: false },
     { key: 'filters',   title: 'Color',     open: false },
     { key: 'screen',    title: 'Pantalla',  open: false },
     { key: 'cameras',   title: 'Cámaras',   open: false },
@@ -292,7 +292,7 @@ export class ControlPanel {
         if (this._sequencerRefresh) this._sequencerRefresh();
     }
 
-    /** Redraws every swatch (sequencer, mini-stage, Color chips, Color Hex) from CONFIG.colors. */
+    /** Redraws every swatch and color word (sequencer, mini-stage, Color chips, Colores) from CONFIG.colors. */
     refreshColorSwatches() {
         this._sequencerRefresh?.();
         this._filterRefresh?.();
