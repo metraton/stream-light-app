@@ -351,12 +351,8 @@ export class ColorSequencer {
         this.currentStep = 0;
     }
 
-    /** Space / Play: commit a staged combo, else toggle the live rotation. */
+    /** Shift+Space / Play: pause or resume the live rotation; a staged combo stays staged. */
     togglePlay() {
-        if (this.staging) {
-            this.commitStaged();
-            return;
-        }
         if (this.isPlaying) {
             this.stop();
         } else {
@@ -381,7 +377,7 @@ export class ColorSequencer {
 
     /** Rebuild the frames and paint frame 0 without changing the play state:
      *  while playing, the first colors after an empty list run from frame 0 at
-     *  once; while paused, nothing moves until Space. */
+     *  once; while paused, nothing moves until Shift+Space. */
     _regenerate() {
         this._syncPatternRate();
         const wasEmpty = this.frames.length === 0;

@@ -33,10 +33,10 @@ export const CONFIG = {
     // The Pantalla effects that are on (screen-stack.js); the screen layer holds this array, so it changes only in place.
     screenEffects: [],
     glow: {
-        distance: 8,           // UI "Distance" — how far glow extends (px); range 2-25
-        outerStrength: 2,      // UI "Strength" — outer glow intensity; range 0-10
+        distance: 10,          // UI "Distance" — how far glow extends (px); buttons 6 / 10 / 14 (glow-controls.js GLOW_CHOICES)
+        outerStrength: 2,      // UI "Strength" — outer glow intensity; slider 0-4
         innerStrength: 0,      // inner glow intensity (0-10)
-        quality: 0.50,         // UI "Quality" — render quality; range 0.05-0.5
+        quality: 0.2,          // UI "Quality" — render quality; buttons Baja 0.1 / Media 0.2 / Alta 0.4
         colorMode: 'column',   // UI "Color" — 'column' = match tint, 'white', 'custom'
         customColor: 0xffffff,
         intensity: 0,          // master alpha (0-1)

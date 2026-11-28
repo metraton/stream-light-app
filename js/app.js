@@ -11,6 +11,7 @@ import { RATES } from './tempo.js';
 import { ColorSequencer, PATTERN_RATES } from './color-sequencer.js';
 import { BASE_CAMERA, frameLooks, nextBase, restoreBase } from './base-color.js';
 import { ColumnManager } from './columns.js';
+import { toggleScreenEffect, toggleLastScreenEffect } from './screen-stack.js';
 import { Overlay, loadOverlayFont } from './overlay.js';
 import { setupShortcuts } from './shortcuts.js';
 import { connectLiveBridge } from './live-bridge.js';
@@ -58,6 +59,7 @@ export class StreamLightApp {
         this.lastMovement = FIRST_MOVEMENT;
         this.currentMood = BASE_STATE.mood;
         this.baseColor = BASE_CAMERA;
+        this.lastScreenEffect = null;
         // Panel tweaks per effect ({ rate, easing, intensity }) over the frozen
         // definitions; the color layer keeps its own in sequencer.patternRates.
         this.tweaks = { movement: {}, glow: {} };
@@ -530,6 +532,23 @@ export class StreamLightApp {
         this.refreshPanel();
     }
 
+    /** Pantalla button: turn effect `id` on in place of the one that was on, or off when it is on. */
+    toggleScreenEffect(id) {
+        this.lastScreenEffect = toggleScreenEffect(CONFIG.screenEffects, id);
+        this._screenChanged();
+    }
+
+    /** Key 8: turn the last selected Pantalla effect off or back on; nothing before one was selected. */
+    toggleLastScreenEffect() {
+        this.lastScreenEffect = toggleLastScreenEffect(CONFIG.screenEffects, this.lastScreenEffect);
+        this._screenChanged();
+    }
+
+    _screenChanged() {
+        this.columnManager.screenLayer.apply();
+        this.refreshPanel();
+    }
+
     /** Cycle orientation 0°→90°→180°→270°→0°. Returns the new step (0-3). */
     cycleRotation() {
         CONFIG.columns.rotationSteps = (((CONFIG.columns.rotationSteps || 0) + 1) % 4);
@@ -671,7 +690,7 @@ export class StreamLightApp {
         this.panel?.refreshCameras?.();
     }
 
-    /** Refresh the panel's live views (Now Playing, sequencer, Movimiento, Glow, Texto) from the app's state. */
+    /** Refresh the panel's live views (Now Playing, sequencer, Movimiento, Glow, Texto, Pantalla) from the app's state. */
     refreshPanel() {
         if (this.panel) this.panel.refreshSequencerUI();
     }

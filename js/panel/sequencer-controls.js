@@ -155,7 +155,7 @@ export function createSequencerControls(sectionEl, app) {
     const cueRow = document.createElement('div');
     cueRow.className = 'btn-grid';
     const cueBtn = document.createElement('button');
-    cueBtn.textContent = '⧉ Cue (Backspace)';
+    cueBtn.textContent = '⧉ Cue (Backspace, Space confirma)';
     cueBtn.addEventListener('click', () => {
         app.cue();
         refreshAll();
@@ -270,7 +270,7 @@ export function createSequencerControls(sectionEl, app) {
     bpmRow.appendChild(bpmBox);
     sectionEl.appendChild(bpmRow);
 
-    // === Play/Pause (= Space): commits a cue, else toggles; the label shows the current state ===
+    // === Play/Pause: commits a cue (= Space), else pauses or resumes (= Shift+Space); the label shows the current state ===
     const transportRow = document.createElement('div');
     transportRow.className = 'btn-grid';
 
@@ -332,7 +332,8 @@ export function createSequencerControls(sectionEl, app) {
 
     function updatePlayBtn() {
         playBtn.textContent = seq.isPlaying ? '▶ Playing' : '❚❚ Pausa';
-        playBtn.title = seq.isPlaying ? 'Click (or Space) to pause' : 'Click (or Space) to play';
+        playBtn.title = seq.staging ? 'Click (or Space) to commit the cue'
+            : seq.isPlaying ? 'Click (or Shift+Space) to pause' : 'Click (or Shift+Space) to play';
         playBtn.classList.toggle('is-active', seq.isPlaying);
     }
 

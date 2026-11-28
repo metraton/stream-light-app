@@ -5,7 +5,7 @@
 // frame while runsOnBeat(effect, params) holds: always for an effect with no
 // `sync` param, and unless `sync` is 'fixed' for one with it.
 // `context` is { width, height }, the stage size the filters cover.
-// SCREEN_EFFECTS order is the order the passes run in, whatever order they were turned on.
+// SCREEN_EFFECTS order is the Pantalla button order; one effect is on at a time (screen-stack.js).
 import { glFilter, beatEnvelope } from './effects-registry.js';
 
 const FIXED = 'fixed';
@@ -86,13 +86,11 @@ const flash = {
     },
 };
 
-// --- Espejo / Caleidoscopio ---
-
 /**
  * `angle` (radians) folded into one kaleidoscope wedge: reduced modulo the
  * segment angle TAU / segments, then mirrored about the segment's middle, so
  * the result lies in [0, segment / 2] and neighbouring wedges are reflections.
- * MIRROR_FRAGMENT's foldAngle computes the same and must change with it.
+ * KALEIDO_FRAGMENT's foldAngle computes the same and must change with it.
  */
 export function foldAngle(angle, segments) {
     const segment = TAU / segments;
@@ -110,12 +108,8 @@ export function kaleidoRotation(spin, beatIndex, beatPhase, sync) {
     return TAU * spin * beats / BEATS_PER_BAR;
 }
 
-const MIRROR_MODE = { horizontal: 0, vertical: 1, kaleido: 2 };
-
-// Espejo H keeps the left half and mirrors it onto the right, Espejo V the top
-// onto the bottom; Caleido folds every pixel's angle around the stage center
-// into one wedge, which the rotation turns.
-const MIRROR_FRAGMENT = `precision highp float;
+// Every pixel's angle around the stage center is folded into one wedge, which the rotation turns.
+const KALEIDO_FRAGMENT = `precision highp float;
 in vec2 vTextureCoord;
 out vec4 finalColor;
 
@@ -123,7 +117,6 @@ uniform sampler2D uTexture;
 uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
 uniform vec2 uScreen;
-uniform float uMode;
 uniform float uSegments;
 uniform float uRotation;
 
@@ -139,34 +132,19 @@ float foldAngle(float angle, float segments)
 void main(void)
 {
     vec2 pixel = vTextureCoord * uInputSize.xy;
-    if (uMode < 0.5) {
-        pixel.x = min(pixel.x, uScreen.x - pixel.x);
-    } else if (uMode < 1.5) {
-        pixel.y = min(pixel.y, uScreen.y - pixel.y);
-    } else {
-        vec2 center = 0.5 * uScreen;
-        vec2 offset = pixel - center;
-        float angle = foldAngle(atan(offset.y, offset.x) - uRotation, uSegments);
-        pixel = center + length(offset) * vec2(cos(angle), sin(angle));
-    }
+    vec2 center = 0.5 * uScreen;
+    vec2 offset = pixel - center;
+    float angle = foldAngle(atan(offset.y, offset.x) - uRotation, uSegments);
+    pixel = center + length(offset) * vec2(cos(angle), sin(angle));
     finalColor = texture(uTexture, clamp(pixel * uInputSize.zw, uInputClamp.xy, uInputClamp.zw));
 }
 `;
 
-const mirror = {
-    id: 'mirror',
-    label: 'Espejo',
-    defaults: { mode: 'horizontal', segments: 6, spin: 0.25, sync: FIXED },
+const kaleido = {
+    id: 'kaleido',
+    label: 'Caleidoscopio',
+    defaults: { segments: 6, spin: 0.25, sync: FIXED },
     params: [
-        {
-            key: 'mode',
-            label: 'Modo',
-            options: [
-                { value: 'horizontal', label: 'Espejo H' },
-                { value: 'vertical', label: 'Espejo V' },
-                { value: 'kaleido', label: 'Caleido' },
-            ],
-        },
         { key: 'segments', label: 'Segmentos', min: 3, max: 12, decimals: 0 },
         { key: 'spin', label: 'Vueltas/compás', min: 0, max: 0.5, decimals: 2 },
         {
@@ -180,25 +158,23 @@ const mirror = {
         },
     ],
     create(params, { width, height }) {
-        const filter = glFilter('screen-mirror-filter', MIRROR_FRAGMENT, {
-            mirrorUniforms: {
+        const filter = glFilter('screen-kaleido-filter', KALEIDO_FRAGMENT, {
+            kaleidoUniforms: {
                 uScreen: { value: new Float32Array([width, height]), type: 'vec2<f32>' },
-                uMode: { value: 0, type: 'f32' },
                 uSegments: { value: params.segments, type: 'f32' },
                 uRotation: { value: 0, type: 'f32' },
             },
         });
-        mirror.update(filter, params);
+        kaleido.update(filter, params);
         return filter;
     },
     update(filter, params) {
-        const uniforms = filter.resources.mirrorUniforms.uniforms;
-        uniforms.uMode = MIRROR_MODE[params.mode];
+        const uniforms = filter.resources.kaleidoUniforms.uniforms;
         uniforms.uSegments = params.segments;
         if (params.sync === FIXED) uniforms.uRotation = 0;
     },
     tick(filter, params, { beatPhase, beatIndex }) {
-        filter.resources.mirrorUniforms.uniforms.uRotation = kaleidoRotation(params.spin, beatIndex, beatPhase, params.sync);
+        filter.resources.kaleidoUniforms.uniforms.uRotation = kaleidoRotation(params.spin, beatIndex, beatPhase, params.sync);
     },
 };
 
@@ -244,7 +220,7 @@ const crt = {
     },
 };
 
-export const SCREEN_EFFECTS = [flash, mirror, crt];
+export const SCREEN_EFFECTS = [flash, kaleido, crt];
 
 /** The definition registered under `id`, undefined when there is none. */
 export function screenEffectById(id) {

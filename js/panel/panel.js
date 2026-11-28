@@ -111,12 +111,13 @@ export class ControlPanel {
                 case 'sequencer': {
                     const nowPlaying = createNowPlaying(contentEl, this.app);
                     const sequencer = createSequencerControls(contentEl, this.app);
-                    // Movimiento, Glow and Texto follow the app however it was
+                    // Movimiento, Glow, Texto and Pantalla follow the app however it was
                     // changed: every key, button and mood ends in refreshPanel.
                     const movement = () => this._movementRefresh?.();
                     const glow = () => this._glowRefresh?.();
                     const text = () => this._textRefresh?.();
-                    this._sequencerRefresh = () => { nowPlaying(); sequencer(); movement(); glow(); text(); };
+                    const screen = () => this._screenRefresh?.();
+                    this._sequencerRefresh = () => { nowPlaying(); sequencer(); movement(); glow(); text(); screen(); };
                     break;
                 }
                 case 'text':
@@ -138,7 +139,7 @@ export class ControlPanel {
                     this._filterRefresh = createFilterControls(contentEl, this.app);
                     break;
                 case 'screen':
-                    createScreenControls(contentEl, this.app);
+                    this._screenRefresh = createScreenControls(contentEl, this.app);
                     break;
                 case 'glow':
                     this._glowRefresh = createGlowControls(contentEl, this.app);

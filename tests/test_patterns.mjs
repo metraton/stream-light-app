@@ -21,6 +21,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const COLUMN_COUNT = 5;
 const KEY = { shiftKey: false, ctrlKey: false, altKey: false };
 const SPACE = { ...KEY, key: ' ', code: 'Space' };
+const SHIFT_SPACE = { ...SPACE, shiftKey: true };
 const ESCAPE = { ...KEY, key: 'Escape', code: 'Escape' };
 
 test('playback is on at startup, so the first color advances frames with no play()', () => {
@@ -37,20 +38,33 @@ test('playback is on at startup, so the first color advances frames with no play
     assert.equal(seq.currentStep, 1, 'one step later chase has moved on');
 });
 
-test('Escape returns to playing with no colors', () => {
+test('Escape after a Shift+Space pause returns to playing with no colors', () => {
     const seq = new ColorSequencer();
     const app = { sequencer: seq, refreshPanel() {}, resetToBase: () => seq.resetToBase() };
-    resolveShortcut(SPACE)(app);
+    resolveShortcut(SHIFT_SPACE)(app);
+    assert.equal(seq.isPlaying, false);
     seq.toggleColor(0);
     resolveShortcut(ESCAPE)(app);
     assert.equal(seq.isPlaying, true);
     assert.deepEqual(seq.selectedColors, []);
 });
 
-test('a Space pause holds while colors are added; Space and a cue commit play again', () => {
+test('Space with no cue staged changes nothing: no pause, no frame change', () => {
     const seq = new ColorSequencer();
     const app = { sequencer: seq, refreshPanel() {}, commitCue: () => seq.commitStaged() };
+    seq.setPattern('chase');
+    seq.toggleColor(0);
+    seq.toggleColor(1);
+    seq.currentStep = 3;
     resolveShortcut(SPACE)(app);
+    assert.equal(seq.isPlaying, true);
+    assert.equal(seq.currentStep, 3);
+});
+
+test('a Shift+Space pause holds while colors are added; Shift+Space resumes and Space commits a cue', () => {
+    const seq = new ColorSequencer();
+    const app = { sequencer: seq, refreshPanel() {}, commitCue: () => seq.commitStaged() };
+    resolveShortcut(SHIFT_SPACE)(app);
     assert.equal(seq.isPlaying, false);
     seq.setPattern('chase');
     seq.toggleColor(0);
@@ -58,9 +72,11 @@ test('a Space pause holds while colors are added; Space and a cue commit play ag
     assert.equal(seq.isPlaying, false);
     assert.equal(seq.currentStep, 0);
     resolveShortcut(SPACE)(app);
-    assert.equal(seq.isPlaying, true, 'Space resumes');
+    assert.equal(seq.isPlaying, false, 'Space never resumes');
+    resolveShortcut(SHIFT_SPACE)(app);
+    assert.equal(seq.isPlaying, true, 'Shift+Space resumes');
 
-    resolveShortcut(SPACE)(app);
+    resolveShortcut(SHIFT_SPACE)(app);
     seq.startStaging();
     seq.toggleColor(1);
     resolveShortcut(SPACE)(app);

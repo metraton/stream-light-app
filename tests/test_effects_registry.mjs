@@ -10,6 +10,7 @@ import {
     beatEnvelope, runsOnBeat, THERMAL_STOPS, thermalColor, posterize,
 } from '../js/effects-registry.js';
 import { restoreEffectStack } from '../js/effect-stack.js';
+import { SCREEN_EFFECTS } from '../js/screen-effects.js';
 
 const REGISTRY_SOURCE = readFileSync(new URL('../js/effects-registry.js', import.meta.url), 'utf8');
 
@@ -21,6 +22,15 @@ test('every custom fragment shader declares highp float first, after an optional
         const body = source.replace(/^#version[^\n]*\n/, '');
         assert.ok(body.startsWith('precision highp float;'), `${name} does not open with precision highp float;`);
     }
+});
+
+test('every tone, color or tint choice that offers the column color defaults to it', () => {
+    const columnChoices = [...EFFECTS, ...SCREEN_EFFECTS].flatMap(effect => effect.params
+        .filter(param => param.options?.some(option => option.value === 'column' || option.value === 'color'))
+        .map(param => [`${effect.id}.${param.key}`, effect.defaults[param.key]]));
+    assert.deepEqual(Object.fromEntries(columnChoices), {
+        'ascii.color': 'column', 'xray.tint': 'column', 'halftone.tone': 'color', 'neon.color': 'column',
+    });
 });
 
 test('the beat envelope spikes to 1 on the beat and decays monotonically to 0 by the next', () => {
@@ -121,10 +131,10 @@ test('at the defaults a dark room inverts across the full tonal range, not to a 
     assert.ok(xrayNegative(0.2, XRAY.exposure, XRAY.contrast) < 1 - 0.2);
 });
 
-test('Rayos X offers Ninguno, Cian and Columna tints and defaults to an untinted negative with no edge glow', () => {
+test('Rayos X offers Ninguno, Cian and Columna tints and defaults to the column tint with no edge glow', () => {
     const tint = effectById('xray').params.find(p => p.key === 'tint');
     assert.deepEqual(tint.options.map(o => o.value), ['none', 'cyan', 'column']);
-    assert.equal(XRAY.tint, 'none');
+    assert.equal(XRAY.tint, 'column');
     assert.equal(XRAY.edge, 0);
 });
 

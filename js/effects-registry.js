@@ -329,7 +329,7 @@ void main(void)
 const xray = {
     id: 'xray',
     label: 'Rayos X',
-    defaults: { exposure: 2.5, contrast: 1.2, edge: 0, tint: 'none' },
+    defaults: { exposure: 2.5, contrast: 1.2, edge: 0, tint: 'column' },
     params: [
         { key: 'exposure', label: 'Exposición', min: 1, max: 4, decimals: 1 },
         { key: 'contrast', label: 'Contraste', min: 0.8, max: 2, decimals: 2 },
@@ -425,7 +425,7 @@ const rgbSplit = {
 const halftone = {
     id: 'halftone',
     label: 'Semitono',
-    defaults: { scale: 1, angle: 5, tone: 'gray' },
+    defaults: { scale: 1, angle: 5, tone: 'color' },
     params: [
         { key: 'scale', label: 'Escala', min: 0.5, max: 2, decimals: 2 },
         { key: 'angle', label: 'Ángulo', min: 0, max: 6.28, decimals: 2 },

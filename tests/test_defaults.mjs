@@ -38,7 +38,7 @@ test('the tuned base values', () => {
         count: 5, gap: 20, margin: 20, cornerRadius: 15, rotationSteps: 3, zoom: 1, spread: 1,
     });
     assert.deepEqual(LOADED.glow, {
-        distance: 8, outerStrength: 2, innerStrength: 0, quality: 0.5,
+        distance: 10, outerStrength: 2, innerStrength: 0, quality: 0.2,
         colorMode: 'column', customColor: 0xffffff, intensity: 0,
     });
     assert.equal(BASE_STATE.bpm, 120);

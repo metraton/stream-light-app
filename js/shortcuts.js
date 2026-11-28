@@ -1,7 +1,7 @@
 // --- Keyboard Shortcuts ---
 // |: next base for unlit columns (js/base-color.js); Shift+|: base back to Cámara
 // 1-5: toggle a color; Shift+1-5: select only that color; 6 / Shift+6: all 5 colors in a random order
-// 9: show / hide the text overlay (fades in and out)
+// 8: last selected Pantalla effect off / back on; 9: show / hide the text overlay (fades in and out)
 // 0 / Shift+0: next enabled camera, in the panel's Cámaras order
 // Q W E R T Y: pattern (none/chase/carousel/mirror/fill/sparkle)
 // Shift+W E R T Y: that pattern's variant (color-sequencer.js PATTERN_VARIANTS); Shift+Q is Q
@@ -11,7 +11,7 @@
 // <: mood None (the only key for it)
 // Backspace: cue a new combo while the live one keeps playing; colors, pattern,
 //   movement, glow and mood pressed meanwhile wait for Space (BPM stays live)
-// Space: commit the cue (unpressed movement/glow/mood go to the base state), else pause/resume
+// Space: commit the cue (unpressed movement/glow/mood go to the base state), else nothing; Shift+Space: pause/resume
 // + / ´: BPM up / down by 1, by 5 with Shift
 // Escape: back to the base state; P: panel
 //
@@ -82,7 +82,11 @@ export function resolveShortcut(e) {
             };
         }
 
-        // Shift+9 stays unbound, so live mode never swallows it from other programs.
+        // Shift+8 and Shift+9 stay unbound, so live mode never swallows them from other programs.
+        if (num === 8 && !shift) {
+            return (app) => app.toggleLastScreenEffect();
+        }
+
         if (num === 9 && !shift) {
             return (app) => app.toggleOverlay();
         }
@@ -129,14 +133,15 @@ export function resolveShortcut(e) {
         return (app) => app.cue();
     }
 
-    if (key === ' ') {
-        return (app) => {
-            if (app.sequencer.staging) {
-                app.commitCue();
-            } else {
+    if (key === ' ' && !ctrl && !alt) {
+        if (shift) {
+            return (app) => {
                 app.sequencer.togglePlay();
                 app.refreshPanel();
-            }
+            };
+        }
+        return (app) => {
+            if (app.sequencer.staging) app.commitCue();
         };
     }
 

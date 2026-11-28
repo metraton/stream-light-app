@@ -6,7 +6,9 @@ import {
 } from '../js/panel/panel-width.js';
 import { curvedScale, defaultStep, stepValue } from '../js/panel/slider.js';
 import { INTENSITY_MIN, INTENSITY_MAX } from '../js/panel/effect-controls.js';
-import { GLOW_LOOK_DEFS, clampGlowLook } from '../js/panel/glow-controls.js';
+import { GLOW_LOOK_DEFS, GLOW_CHOICES, clampGlowLook, createGlowControls } from '../js/panel/glow-controls.js';
+import { CONFIG, DEFAULTS } from '../js/config.js';
+import { installFakeDom } from './helpers/fake-dom.mjs';
 import { LAYOUT_DEFS } from '../js/layout-default.js';
 import { FILTER_DEFS, restoreColorFilter } from '../js/color-filter.js';
 
@@ -76,7 +78,7 @@ test('Shift steps a tenth as far, never finer than the shown decimals, and steps
 test('the narrowed ranges are the ones agreed for the panel', () => {
     assert.deepEqual([INTENSITY_MIN, INTENSITY_MAX], [0.5, 1.5]);
     const span = defs => Object.fromEntries(defs.map(({ key, min, max }) => [key, [min, max]]));
-    assert.deepEqual(span(GLOW_LOOK_DEFS), { outerStrength: [0, 4], distance: [4, 16], quality: [0.1, 0.5] });
+    assert.deepEqual(span(GLOW_LOOK_DEFS), { outerStrength: [0, 4] });
     assert.deepEqual(span(LAYOUT_DEFS), { gap: [0, 40], margin: [0, 40], cornerRadius: [0, 30], zoom: [0.9, 1.3], spread: [0.7, 1.3] });
     assert.deepEqual(span(FILTER_DEFS), {
         brightness: [-30, 30], contrast: [0.5, 2], saturation: [0, 2], hue: [-45, 45], temperature: [-40, 40],
@@ -94,9 +96,47 @@ test('the asymmetric Contrast and Saturate tracks keep their center on the neutr
     }
 });
 
+test('Glow Quality and Distance are three buttons each, Media and 10 by default', () => {
+    const values = key => GLOW_CHOICES.find(choice => choice.key === key).options.map(o => [o.label, o.value]);
+    assert.deepEqual(values('quality'), [['Baja', 0.1], ['Media', 0.2], ['Alta', 0.4]]);
+    assert.deepEqual(values('distance'), [['6', 6], ['10', 10], ['14', 14]]);
+    assert.deepEqual([DEFAULTS.glow.quality, DEFAULTS.glow.distance], [0.2, 10]);
+});
+
+test('a stored Quality or Distance snaps to the nearest button, a tie to the higher one', () => {
+    const snapped = glow => { const { quality, distance } = clampGlowLook(glow); return [quality, distance]; };
+    assert.deepEqual(snapped({ quality: 0.5, distance: 8 }), [0.4, 10], 'the old slider defaults');
+    assert.deepEqual(snapped({ quality: 0.05, distance: 2 }), [0.1, 6]);
+    assert.deepEqual(snapped({ quality: 0.15, distance: 12 }), [0.2, 14]);
+    assert.deepEqual(snapped({ quality: 0.25, distance: 25 }), [0.2, 14]);
+    assert.deepEqual(snapped({ quality: 0.3, distance: 11.9 }), [0.4, 10]);
+});
+
+test('each Quality or Distance click rebuilds the columns once, and the active button follows', () => {
+    installFakeDom();
+    const counts = { rebuild: 0, reapply: 0 };
+    const app = {
+        columnManager: { rebuild: () => counts.rebuild++, updateGlowColors() {}, updateGlowParams() {} },
+        reapplyColors: () => counts.reapply++,
+        nowPlaying: () => ({ glow: { label: 'None', rate: null, easing: null, intensity: null } }),
+        currentGlowMode: 'none', setGlowMode() {}, refreshPanel() {},
+    };
+    const section = document.createElement('div');
+    createGlowControls(section, app);
+    const button = label => section.findAll('glow-choice').find(b => b.textContent === label);
+    const active = () => section.findAll('glow-choice').filter(b => b.classList.contains('is-active')).map(b => b.textContent);
+    assert.deepEqual(active(), ['Media', '10']);
+    button('Alta').click();
+    assert.deepEqual([CONFIG.glow.quality, counts.rebuild, counts.reapply], [0.4, 1, 1]);
+    button('14').click();
+    assert.deepEqual([CONFIG.glow.distance, counts.rebuild], [14, 2]);
+    assert.deepEqual(active(), ['Alta', '14']);
+    Object.assign(CONFIG.glow, { quality: DEFAULTS.glow.quality, distance: DEFAULTS.glow.distance });
+});
+
 test('stored glow and color values from the wider ranges load clamped, not reset', () => {
-    assert.deepEqual(clampGlowLook({ outerStrength: 6, distance: 20, quality: 0.5, colorMode: 'white' }),
-        { outerStrength: 4, distance: 16, quality: 0.5, colorMode: 'white' });
+    assert.deepEqual(clampGlowLook({ outerStrength: 6, distance: 10, quality: 0.2, colorMode: 'white' }),
+        { outerStrength: 4, distance: 10, quality: 0.2, colorMode: 'white' });
     const restored = restoreColorFilter({ global: { hue: 90, temperature: -60, saturation: 3, contrast: 2.5 } });
     assert.deepEqual([restored.global.hue, restored.global.temperature, restored.global.saturation, restored.global.contrast],
         [45, -40, 2, 2]);

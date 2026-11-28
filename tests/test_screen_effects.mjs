@@ -1,6 +1,6 @@
 // Checks the GPU-free parts of the Pantalla effects: every default against its
 // own controls, every custom fragment's precision line, the pure helpers the
-// shaders and ticks rely on, the list's fixed order, and presets saving it.
+// shaders and ticks rely on, one effect at a time with key 8, and presets saving it.
 // Run: node --test tests/test_screen_effects.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +12,10 @@ import { toggleScreenEffect, restoreScreenStack, resetScreenStack } from '../js/
 import { runsOnBeat } from '../js/effects-registry.js';
 import { CONFIG } from '../js/config.js';
 import { savePreset, loadPreset } from '../js/panel/preset-manager.js';
+import { resolveShortcut } from '../js/shortcuts.js';
+import { StreamLightApp } from '../js/app.js';
+
+const KEY_8 = { key: '8', code: 'Digit8', shiftKey: false, ctrlKey: false, altKey: false };
 
 const SOURCE = readFileSync(new URL('../js/screen-effects.js', import.meta.url), 'utf8');
 const TAU = 2 * Math.PI;
@@ -46,7 +50,7 @@ test('every screen effect default lies within its slider range or among its opti
 
 test('every custom screen fragment shader opens with precision highp float;', () => {
     const fragments = [...SOURCE.matchAll(/const (\w+_FRAGMENT) = `([^`]*)`/g)];
-    assert.deepEqual(fragments.map(([, name]) => name).sort(), ['FLASH_FRAGMENT', 'MIRROR_FRAGMENT']);
+    assert.deepEqual(fragments.map(([, name]) => name).sort(), ['FLASH_FRAGMENT', 'KALEIDO_FRAGMENT']);
     for (const [, name, source] of fragments) {
         assert.ok(source.startsWith('precision highp float;'), `${name} does not open with precision highp float;`);
     }
@@ -73,10 +77,10 @@ test('Ritmo 1/2 and 1/4 flash two and four times per beat, and a long duration i
     assert.equal(flashEnvelope(-1, 1, 0.25), 1);
 });
 
-test('the flash ticks every frame; Espejo costs nothing per frame at its defaults', () => {
+test('the flash ticks every frame; Caleidoscopio costs nothing per frame at its defaults', () => {
     const tickers = SCREEN_EFFECTS.filter(effect => runsOnBeat(effect, effect.defaults)).map(e => e.id);
     assert.ok(tickers.includes('flash'));
-    assert.ok(!tickers.includes('mirror'));
+    assert.ok(!tickers.includes('kaleido'));
 });
 
 test('folding puts every angle in half a wedge, mirrors neighbours and repeats every wedge', () => {
@@ -102,20 +106,70 @@ test('the kaleidoscope turns `spin` turns per bar, and al golpe meets each beat 
     assert.ok(kaleidoRotation(1, 0, 0.25, 'beat') > kaleidoRotation(1, 0, 0.25, 'smooth'), 'al golpe turns fast early in the beat');
 });
 
-test('Espejo offers Espejo H, Espejo V and Caleido with 3-12 segments', () => {
-    const { params } = screenEffectById('mirror');
-    assert.deepEqual(params.find(p => p.key === 'mode').options.map(o => o.value), ['horizontal', 'vertical', 'kaleido']);
-    const segments = params.find(p => p.key === 'segments');
-    assert.deepEqual([segments.min, segments.max, segments.decimals], [3, 12, 0]);
+test('Pantalla is Flash, Caleidoscopio and VHS / CRT; Espejo H / V is gone', () => {
+    assert.deepEqual(SCREEN_EFFECTS.map(e => [e.id, e.label]), [['flash', 'Flash'], ['kaleido', 'Caleidoscopio'], ['crt', 'VHS / CRT']]);
+    assert.equal(screenEffectById('mirror'), undefined);
 });
 
-test('effects run in registry order whatever order they are turned on in', () => {
+test('Caleidoscopio has Segmentos 3-12, Vueltas/compás and Giro, and no Modo', () => {
+    const { params } = screenEffectById('kaleido');
+    assert.deepEqual(params.map(p => p.label), ['Segmentos', 'Vueltas/compás', 'Giro']);
+    const segments = params.find(p => p.key === 'segments');
+    assert.deepEqual([segments.min, segments.max, segments.decimals], [3, 12, 0]);
+    const fragment = SOURCE.match(/const KALEIDO_FRAGMENT = `([^`]*)`/)[1];
+    assert.ok(!/uMode|uScreen\.[xy] - pixel\.[xy]/.test(fragment), 'the Espejo H / V shader branches are gone');
+});
+
+test('selecting a screen effect turns off the one that was on; selecting it again turns it off', () => {
     const list = [];
-    for (const { id } of [...SCREEN_EFFECTS].reverse()) toggleScreenEffect(list, id);
-    assert.deepEqual(list.map(e => e.id), SCREEN_EFFECTS.map(e => e.id));
-    toggleScreenEffect(list, SCREEN_EFFECTS[0].id);
-    assert.deepEqual(list.map(e => e.id), SCREEN_EFFECTS.slice(1).map(e => e.id));
+    toggleScreenEffect(list, 'flash');
+    toggleScreenEffect(list, 'kaleido');
+    assert.deepEqual(list.map(e => e.id), ['kaleido']);
+    toggleScreenEffect(list, 'crt');
+    assert.deepEqual(list.map(e => e.id), ['crt']);
+    toggleScreenEffect(list, 'crt');
+    assert.deepEqual(list, []);
     assert.throws(() => toggleScreenEffect(list, 'nope'));
+});
+
+function screenApp() {
+    const app = new StreamLightApp();
+    app.applied = 0;
+    app.columnManager = { screenLayer: { apply: () => { app.applied++; } } };
+    resetScreenStack(CONFIG.screenEffects);
+    return app;
+}
+
+test('key 8 does nothing before any screen effect was selected', () => {
+    const app = screenApp();
+    resolveShortcut(KEY_8)(app);
+    assert.deepEqual(CONFIG.screenEffects, []);
+});
+
+test('key 8 turns the last selected screen effect off and back on with its params', () => {
+    const app = screenApp();
+    app.toggleScreenEffect('flash');
+    app.toggleScreenEffect('kaleido');
+    CONFIG.screenEffects[0].params.segments = 9;
+    resolveShortcut(KEY_8)(app);
+    assert.deepEqual(CONFIG.screenEffects, []);
+    resolveShortcut(KEY_8)(app);
+    assert.deepEqual(CONFIG.screenEffects.map(e => [e.id, e.params.segments]), [['kaleido', 9]]);
+    app.toggleScreenEffect('kaleido');
+    resolveShortcut(KEY_8)(app);
+    assert.deepEqual(CONFIG.screenEffects.map(e => e.id), ['kaleido'], 'a button that turned it off still names it');
+});
+
+test('key 8 turns off an effect a preset loaded, and Shift, Ctrl or Alt+8 stay unbound', () => {
+    const app = screenApp();
+    toggleScreenEffect(CONFIG.screenEffects, 'crt');
+    resolveShortcut(KEY_8)(app);
+    assert.deepEqual(CONFIG.screenEffects, []);
+    resolveShortcut(KEY_8)(app);
+    assert.deepEqual(CONFIG.screenEffects.map(e => e.id), ['crt']);
+    for (const modifier of [{ shiftKey: true, key: '(' }, { ctrlKey: true }, { altKey: true }]) {
+        assert.equal(resolveShortcut({ ...KEY_8, ...modifier }), null);
+    }
 });
 
 test('restoring drops unknown and repeated effects, checks params and treats non-lists as none', () => {
@@ -131,10 +185,10 @@ test('restoring drops unknown and repeated effects, checks params and treats non
     assert.deepEqual(restoreScreenStack({ flash: true }), []);
 });
 
-test('a preset saves the Pantalla effects and loads them back into the same list', () => {
+test('a preset saves the Pantalla effect and loads it back into the same list', () => {
     const list = CONFIG.screenEffects;
     resetScreenStack(list);
-    for (const { id } of SCREEN_EFFECTS) toggleScreenEffect(list, id);
+    toggleScreenEffect(list, 'flash');
     list[0].params = { ...list[0].params, ...{ mode: 'negative', rate: 4, duration: 0.5 } };
     const saved = structuredClone(list);
     savePreset('round-trip', app);
@@ -144,16 +198,35 @@ test('a preset saves the Pantalla effects and loads them back into the same list
     assert.deepEqual(list, saved);
 });
 
-test('a preset saved with the removed Estelas loads with the rest of its effects and without it', () => {
+test('a preset saved with the removed Estelas loads without it', () => {
     resetScreenStack(CONFIG.screenEffects);
     const screenEffects = [
-        { id: 'flash', params: { ...screenEffectById('flash').defaults } },
         { id: 'trails', params: { persistence: 0.8, sync: 'fixed' } },
-        { id: 'mirror', params: { ...screenEffectById('mirror').defaults } },
+        { id: 'kaleido', params: { ...screenEffectById('kaleido').defaults } },
     ];
     storage.set('streamlight-preset-with-trails', JSON.stringify({ colors: { ...CONFIG.colors }, screenEffects }));
     assert.equal(loadPreset('with-trails', app), true);
-    assert.deepEqual(CONFIG.screenEffects.map(e => e.id), ['flash', 'mirror']);
+    assert.deepEqual(CONFIG.screenEffects.map(e => e.id), ['kaleido']);
+});
+
+test('a preset saved with several screen effects loads only the first in button order', () => {
+    resetScreenStack(CONFIG.screenEffects);
+    const screenEffects = ['crt', 'kaleido', 'flash'].map(id => ({ id, params: { ...screenEffectById(id).defaults } }));
+    storage.set('streamlight-preset-several', JSON.stringify({ colors: { ...CONFIG.colors }, screenEffects }));
+    assert.equal(loadPreset('several', app), true);
+    assert.deepEqual(CONFIG.screenEffects.map(e => e.id), ['flash']);
+});
+
+test('a preset with Espejo in Caleido mode loads Caleidoscopio with its params; Espejo H or V loads none', () => {
+    const espejo = mode => [{ id: 'mirror', params: { mode, segments: 8, spin: 0.4, sync: 'beat' } }];
+    for (const [mode, expected] of [['kaleido', [{ id: 'kaleido', params: { segments: 8, spin: 0.4, sync: 'beat' } }]],
+        ['horizontal', []], ['vertical', []]]) {
+        toggleScreenEffect(CONFIG.screenEffects, 'flash');
+        storage.set('streamlight-preset-espejo', JSON.stringify({ colors: { ...CONFIG.colors }, screenEffects: espejo(mode) }));
+        assert.equal(loadPreset('espejo', app), true, mode);
+        assert.deepEqual(CONFIG.screenEffects, expected, mode);
+        resetScreenStack(CONFIG.screenEffects);
+    }
 });
 
 test('a preset from before Pantalla loads with no screen effect on', () => {
