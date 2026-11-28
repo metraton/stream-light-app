@@ -60,8 +60,10 @@ test('a palette base that becomes selected shows as Cámara until it is free aga
     assert.equal(effectiveBase(BASE_BLACK, [1]), BASE_BLACK);
 });
 
-test('the base names read Cámara, Tenue, Negro and the palette words', () => {
-    assert.deepEqual([BASE_CAMERA, BASE_DIM, BASE_BLACK, 0, 4].map(baseName), ['Cámara', 'Tenue', 'Negro', 'Yellow', 'Purple']);
+test('the base names read Cámara, Tenue, Negro and the word of the color the slot holds', () => {
+    assert.deepEqual([BASE_CAMERA, BASE_DIM, BASE_BLACK, 0, 4].map(base => baseName(base)), ['Cámara', 'Tenue', 'Negro', 'Amarillo', 'Magenta']);
+    const sunset = { YELLOW: 0xFFC93C, BLUE: 0xFF8C42, RED: 0xFF3C38, GREEN: 0xC9184A, PURPLE: 0x7B2CBF };
+    assert.deepEqual([0, 1, 4].map(base => baseName(base, sunset)), ['Amarillo', 'Naranja', 'Púrpura']);
 });
 
 test('the | key cycles the base and leaves the selected colors alone; Shift+| resets to Cámara', () => {

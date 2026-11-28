@@ -4,6 +4,7 @@ import {
     BUILTIN_SETS, NAME_MAX_LENGTH, hexFromInt,
     encodeShareCode, decodeShareCode, loadUserSets, saveUserSet, deleteUserSet,
 } from '../color-sets.js';
+import { slotWords } from '../color-words.js';
 
 /** The CSS hex of color `name` (a CONFIG.colorOrder entry) as it is now. */
 export function colorHex(name) {
@@ -17,6 +18,11 @@ function intFromHex(hex) {
 /** The five current colors as '#rrggbb', in slot order. */
 function currentColors() {
     return CONFIG.colorOrder.map(colorHex);
+}
+
+/** The Spanish word of each slot's current color, in slot order. */
+export function currentSlotWords() {
+    return slotWords(currentColors());
 }
 
 /** Write five '#rrggbb' colors into CONFIG.colors, slot by slot. */
@@ -35,7 +41,6 @@ export function createColorControls(sectionEl, app, onColorsChange) {
         row.className = 'color-row';
 
         const label = document.createElement('label');
-        label.textContent = name;
 
         const picker = document.createElement('input');
         picker.type = 'color';
@@ -53,7 +58,7 @@ export function createColorControls(sectionEl, app, onColorsChange) {
         row.appendChild(picker);
         row.appendChild(hexDisplay);
         sectionEl.appendChild(row);
-        return { name, picker, hexDisplay };
+        return { name, label, picker, hexDisplay };
     });
 
     const refreshSets = createSetControls(sectionEl, colors => {
@@ -63,10 +68,12 @@ export function createColorControls(sectionEl, app, onColorsChange) {
     });
 
     function refresh() {
-        for (const { name, picker, hexDisplay } of rows) {
+        const words = currentSlotWords();
+        rows.forEach(({ name, label, picker, hexDisplay }, slot) => {
+            label.textContent = `${slot + 1} ${words[slot]}`;
             picker.value = colorHex(name);
             hexDisplay.textContent = picker.value;
-        }
+        });
         refreshSets();
     }
 

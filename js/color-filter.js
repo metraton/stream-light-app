@@ -9,8 +9,8 @@
 // values are clamped to the same ranges.
 export const FILTER_DEFS = [
     { key: 'brightness',  label: 'Bright',   min: -30, max: 30,  decimals: 0 },
-    { key: 'contrast',    label: 'Contrast', min: 0.5, max: 1.5, decimals: 2 },
-    { key: 'saturation',  label: 'Saturate', min: 0,   max: 1.6, decimals: 2 },
+    { key: 'contrast',    label: 'Contrast', min: 0.5, max: 2,   decimals: 2 },
+    { key: 'saturation',  label: 'Saturate', min: 0,   max: 2,   decimals: 2 },
     { key: 'hue',         label: 'Hue',      min: -45, max: 45,  decimals: 0 },
     { key: 'temperature', label: 'Temp',     min: -40, max: 40,  decimals: 0 },
 ];

@@ -79,13 +79,25 @@ test('the narrowed ranges are the ones agreed for the panel', () => {
     assert.deepEqual(span(GLOW_LOOK_DEFS), { outerStrength: [0, 4], distance: [4, 16], quality: [0.1, 0.5] });
     assert.deepEqual(span(LAYOUT_DEFS), { gap: [0, 40], margin: [0, 40], cornerRadius: [0, 30], zoom: [0.9, 1.3], spread: [0.7, 1.3] });
     assert.deepEqual(span(FILTER_DEFS), {
-        brightness: [-30, 30], contrast: [0.5, 1.5], saturation: [0, 1.6], hue: [-45, 45], temperature: [-40, 40],
+        brightness: [-30, 30], contrast: [0.5, 2], saturation: [0, 2], hue: [-45, 45], temperature: [-40, 40],
     });
+});
+
+test('the asymmetric Contrast and Saturate tracks keep their center on the neutral value', () => {
+    for (const key of ['contrast', 'saturation']) {
+        const { min, max } = FILTER_DEFS.find(def => def.key === key);
+        const scale = curvedScale({ low: min, high: max, defaultValue: 1 });
+        assert.equal(scale.valueAt(0), 1, key);
+        assert.equal(scale.positionOf(1), 0, key);
+        assert.equal(scale.valueAt(1), max, key);
+        assert.equal(scale.valueAt(-1), min, key);
+    }
 });
 
 test('stored glow and color values from the wider ranges load clamped, not reset', () => {
     assert.deepEqual(clampGlowLook({ outerStrength: 6, distance: 20, quality: 0.5, colorMode: 'white' }),
         { outerStrength: 4, distance: 16, quality: 0.5, colorMode: 'white' });
-    const restored = restoreColorFilter({ global: { hue: 90, temperature: -60, saturation: 2 } });
-    assert.deepEqual([restored.global.hue, restored.global.temperature, restored.global.saturation], [45, -40, 1.6]);
+    const restored = restoreColorFilter({ global: { hue: 90, temperature: -60, saturation: 3, contrast: 2.5 } });
+    assert.deepEqual([restored.global.hue, restored.global.temperature, restored.global.saturation, restored.global.contrast],
+        [45, -40, 2, 2]);
 });

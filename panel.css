@@ -28,6 +28,7 @@
     --ctl-h: 30px;
     --key-h: 40px;
     --label-w: 72px;
+    --color-label-w: 136px;
     --value-w: 60px;
 
     position: fixed;
@@ -337,7 +338,7 @@
 .pattern-preview .step-line.current .sq { border-color: var(--c-text); }
 
 /* --- Color Hex section --- */
-.color-row { display: grid; grid-template-columns: var(--label-w) 40px 1fr; align-items: center; gap: var(--sp-2); }
+.color-row { display: grid; grid-template-columns: var(--color-label-w) 40px 1fr; align-items: center; gap: var(--sp-2); }
 .color-row label { font-size: var(--fs-sm); color: var(--c-muted); }
 .color-row input[type="color"] { width: 40px; height: 26px; padding: 2px; background: var(--c-bg-1); border: 1px solid var(--c-border); border-radius: var(--radius); cursor: pointer; }
 .color-row .hex-value { font-size: var(--fs-sm); color: var(--c-muted); }

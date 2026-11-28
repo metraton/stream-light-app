@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+import { slotWords } from './color-words.js';
 
 const EMPTY = -1;
 export const BASE_CAMERA = 'camera';
@@ -7,9 +8,6 @@ export const BASE_BLACK = 'black';
 
 const BASE_CYCLE = [BASE_CAMERA, BASE_DIM, BASE_BLACK, 0, 1, 2, 3, 4];
 const BASE_NAMES = { [BASE_CAMERA]: 'Cámara', [BASE_DIM]: 'Tenue', [BASE_BLACK]: 'Negro' };
-
-/** Panel words of palette slots 0-4. */
-export const PALETTE_WORDS = ['Yellow', 'Blue', 'Red', 'Green', 'Purple'];
 
 export const DIM_LEVEL = 0.25;
 /** Multiplies the camera down to about 4% brightness. */
@@ -37,8 +35,9 @@ export function effectiveBase(base, selectedColors) {
     return selectedColors.includes(base) ? BASE_CAMERA : base;
 }
 
-export function baseName(base) {
-    return BASE_NAMES[base] ?? PALETTE_WORDS[base];
+/** The panel word of a base; a palette base is named by the color its slot holds now. */
+export function baseName(base, colors = CONFIG.colors, colorOrder = CONFIG.colorOrder) {
+    return BASE_NAMES[base] ?? slotWords(colorOrder.map(name => colors[name]))[base];
 }
 
 function scaleHex(hex, level) {

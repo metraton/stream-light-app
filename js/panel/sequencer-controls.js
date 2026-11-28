@@ -1,18 +1,17 @@
 // --- Sequencer Controls (visual panel + color selection, pattern, movement, glow, moods) ---
 import { CONFIG } from '../config.js';
-import { ColorSequencer } from '../color-sequencer.js';
 import { GLOW_QUICK } from '../glow-map.js';
 import { MOODS, MOOD_QUICK } from '../mood-map.js';
 import { BPM_MIN, BPM_MAX } from '../tempo.js';
-import { PALETTE_WORDS, baseName, effectiveBase, unlitTint } from '../base-color.js';
+import { baseName, effectiveBase, unlitTint } from '../base-color.js';
 import { hexFromInt } from '../color-sets.js';
-import { colorHex } from './color-controls.js';
+import { colorHex, currentSlotWords } from './color-controls.js';
 
 // Every button group uses the same two-line "KEY over WORD" layout via keyLabel(),
 // and every row of the 6-key grid starts with None; the color row starts with the base.
 const COLOR_INDICES = [0, 1, 2, 3, 4, 99];
 const COLOR_KEYS = ['1', '2', '3', '4', '5', '6'];
-const COLOR_WORDS = [...PALETTE_WORDS, 'Todos al azar'];
+const ALL_COLORS_WORD = 'Todos al azar';
 const ALL_COLORS_HEX = '#888';
 
 const PATTERNS = ['none', 'chase', 'carousel', 'mirror', 'fill', 'sparkle'];
@@ -33,6 +32,12 @@ function colorButtonHex(i) {
     const idx = COLOR_INDICES[i];
     if (idx === 99) return ALL_COLORS_HEX;
     return slotHex(idx);
+}
+
+/** The word of color button `i`: the current color of its slot, so it follows sets and hex edits. */
+function colorButtonWord(i, words) {
+    const idx = COLOR_INDICES[i];
+    return idx === 99 ? ALL_COLORS_WORD : words[idx];
 }
 
 function setSwatch(el, tint) {
@@ -124,7 +129,6 @@ export function createSequencerControls(sectionEl, app) {
     for (let i = 0; i < COLOR_KEYS.length; i++) {
         const btn = document.createElement('button');
         btn.className = 'swatch-btn';
-        keyLabel(btn, COLOR_KEYS[i], COLOR_WORDS[i]);
 
         btn.addEventListener('click', () => {
             const idx = COLOR_INDICES[i];
@@ -352,7 +356,9 @@ export function createSequencerControls(sectionEl, app) {
 
     function updateColorBtns() {
         const colors = shownColors();
+        const words = currentSlotWords();
         for (let i = 0; i < colorBtns.length; i++) {
+            keyLabel(colorBtns[i], COLOR_KEYS[i], colorButtonWord(i, words));
             const idx = COLOR_INDICES[i];
             let selected;
             if (idx === 99) {
@@ -366,7 +372,8 @@ export function createSequencerControls(sectionEl, app) {
     }
 
     function updateTags() {
-        const colorNames = seq.selectedColors.map(c => ColorSequencer.colorName(c)?.substring(0, 3) || '?').join(', ');
+        const words = currentSlotWords();
+        const colorNames = seq.selectedColors.map(c => words[c] ?? '?').join(', ');
         tagColors.textContent = `Colors: ${colorNames || '--'}`;
         tagColors.classList.toggle('on', seq.selectedColors.length > 0);
 
