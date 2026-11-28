@@ -74,6 +74,45 @@ export function watchCameraDevices(onChange) {
     navigator.mediaDevices.addEventListener('devicechange', onChange);
 }
 
+const LIVE_PROBE_MS = 1500;
+const LIVE_PROBE_INTERVAL_MS = 100;
+// Limited-range video encodes black at 16, so a dark but live picture still has pixels above it.
+const BLACK_LEVEL = 16;
+const PROBE_WIDTH = 32;
+const PROBE_HEIGHT = 18;
+
+/** True when every pixel of RGBA `data` has red, green and blue at or under BLACK_LEVEL. */
+export function isBlackFrame(data) {
+    for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > BLACK_LEVEL || data[i + 1] > BLACK_LEVEL || data[i + 2] > BLACK_LEVEL) return false;
+    }
+    return true;
+}
+
+function sampleFrame(videoElement) {
+    if (!(videoElement.videoWidth > 0)) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = PROBE_WIDTH;
+    canvas.height = PROBE_HEIGHT;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(videoElement, 0, 0, PROBE_WIDTH, PROBE_HEIGHT);
+    return context.getImageData(0, 0, PROBE_WIDTH, PROBE_HEIGHT).data;
+}
+
+/** Resolves true as soon as `videoElement` shows a frame that is not black, false once `timeoutMs` passes without one. */
+export async function showsLiveVideo(videoElement, {
+    timeoutMs = LIVE_PROBE_MS, intervalMs = LIVE_PROBE_INTERVAL_MS, readFrame = sampleFrame,
+} = {}) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, intervalMs));
+        const frame = readFrame(videoElement);
+        if (frame && !isBlackFrame(frame)) return true;
+    }
+    return false;
+}
+
+/** Opens camera `deviceId` as a stage feed; rejects with NoVideoError, stream released, when it shows no image in time. */
 export async function setupWebcam(deviceId) {
     const videoElement = document.createElement('video');
     videoElement.autoplay = true;
@@ -94,12 +133,14 @@ export async function setupWebcam(deviceId) {
 
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
     videoElement.srcObject = stream;
-    await videoElement.play();
-
-    await new Promise((resolve) => {
-        if (videoElement.videoWidth > 0) return resolve();
-        videoElement.addEventListener('loadedmetadata', resolve, { once: true });
-    });
+    // Not awaited: a camera that sends nothing can leave play() pending, and the probe already times out.
+    videoElement.play().catch(() => {});
+    if (!(await showsLiveVideo(videoElement))) {
+        stream.getTracks().forEach(track => track.stop());
+        const error = new Error(`no image within ${LIVE_PROBE_MS} ms`);
+        error.name = 'NoVideoError';
+        throw error;
+    }
 
     const videoTexture = PIXI.Texture.from(videoElement);
     return { videoElement, videoTexture };

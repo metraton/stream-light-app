@@ -11,7 +11,7 @@ import { resolveShortcut } from '../js/shortcuts.js';
 
 const LOGI = { deviceId: 'id-logi', label: 'Logitech StreamCam' };
 const IRIUN = { deviceId: 'id-iriun', label: 'Iriun Webcam' };
-const OBS = { deviceId: 'id-obs', label: 'OBS Virtual Camera' };
+const ELGATO = { deviceId: 'id-elgato', label: 'Elgato Facecam' };
 
 function memoryStorage(initial = {}) {
     const items = new Map(Object.entries(initial));
@@ -19,12 +19,12 @@ function memoryStorage(initial = {}) {
 }
 
 test('a first start puts the Iriun camera first and every camera enabled', () => {
-    const cameras = describeCameras([LOGI, IRIUN, OBS]);
+    const cameras = describeCameras([LOGI, IRIUN, ELGATO]);
     const order = reconcileOrder([], cameras);
     assert.deepEqual(order, [
         { key: 'Iriun Webcam', enabled: true },
         { key: 'Logitech StreamCam', enabled: true },
-        { key: 'OBS Virtual Camera', enabled: true },
+        { key: 'Elgato Facecam', enabled: true },
     ]);
     assert.equal(cameraToShow(order, cameras, null), 'Iriun Webcam');
 });
@@ -35,14 +35,14 @@ test('cameras are keyed by label, by device id without one, and repeated labels 
 });
 
 test('0 follows the panel order, wraps, and skips disabled cameras', () => {
-    const cameras = describeCameras([LOGI, IRIUN, OBS]);
+    const cameras = describeCameras([LOGI, IRIUN, ELGATO]);
     let order = reconcileOrder([], cameras);
     assert.equal(nextCameraKey(order, cameras, 'Iriun Webcam'), 'Logitech StreamCam');
-    assert.equal(nextCameraKey(order, cameras, 'OBS Virtual Camera'), 'Iriun Webcam');
+    assert.equal(nextCameraKey(order, cameras, 'Elgato Facecam'), 'Iriun Webcam');
 
     order = setCameraEnabled(order, 'Logitech StreamCam', false);
-    assert.deepEqual(rotationKeys(order, cameras), ['Iriun Webcam', 'OBS Virtual Camera']);
-    assert.equal(nextCameraKey(order, cameras, 'Iriun Webcam'), 'OBS Virtual Camera');
+    assert.deepEqual(rotationKeys(order, cameras), ['Iriun Webcam', 'Elgato Facecam']);
+    assert.equal(nextCameraKey(order, cameras, 'Iriun Webcam'), 'Elgato Facecam');
 });
 
 test('with one camera in the rotation 0 stays on it; with none it gives null', () => {
@@ -54,27 +54,27 @@ test('with one camera in the rotation 0 stays on it; with none it gives null', (
 });
 
 test('disabling the camera on stage moves the stage to the next enabled one', () => {
-    const cameras = describeCameras([LOGI, IRIUN, OBS]);
+    const cameras = describeCameras([LOGI, IRIUN, ELGATO]);
     const order = setCameraEnabled(reconcileOrder([], cameras), 'Logitech StreamCam', false);
-    assert.equal(cameraToShow(order, cameras, 'Logitech StreamCam'), 'OBS Virtual Camera');
+    assert.equal(cameraToShow(order, cameras, 'Logitech StreamCam'), 'Elgato Facecam');
     assert.equal(cameraToShow(order, cameras, 'Iriun Webcam'), 'Iriun Webcam');
 });
 
 test('an unplugged active camera falls to the next enabled one after its place, and keeps that place', () => {
-    const all = describeCameras([LOGI, IRIUN, OBS]);
+    const all = describeCameras([LOGI, IRIUN, ELGATO]);
     const order = reconcileOrder([], all);
-    const withoutLogi = describeCameras([IRIUN, OBS]);
-    assert.equal(cameraToShow(reconcileOrder(order, withoutLogi), withoutLogi, 'Logitech StreamCam'), 'OBS Virtual Camera');
+    const withoutLogi = describeCameras([IRIUN, ELGATO]);
+    assert.equal(cameraToShow(reconcileOrder(order, withoutLogi), withoutLogi, 'Logitech StreamCam'), 'Elgato Facecam');
     assert.deepEqual(reconcileOrder(order, withoutLogi), order);
-    assert.deepEqual(orderedCameras(order, withoutLogi).map(cam => cam.key), ['Iriun Webcam', 'OBS Virtual Camera']);
+    assert.deepEqual(orderedCameras(order, withoutLogi).map(cam => cam.key), ['Iriun Webcam', 'Elgato Facecam']);
 });
 
 test('a camera plugged in later joins the end of the rotation enabled, without taking the stage', () => {
     const before = describeCameras([LOGI]);
     const order = reconcileOrder([], before);
-    const after = describeCameras([LOGI, OBS]);
+    const after = describeCameras([LOGI, ELGATO]);
     const merged = reconcileOrder(order, after);
-    assert.deepEqual(merged, [{ key: 'Logitech StreamCam', enabled: true }, { key: 'OBS Virtual Camera', enabled: true }]);
+    assert.deepEqual(merged, [{ key: 'Logitech StreamCam', enabled: true }, { key: 'Elgato Facecam', enabled: true }]);
     assert.equal(cameraToShow(merged, after, 'Logitech StreamCam'), 'Logitech StreamCam');
     assert.equal(cameraToShow(merged, after, null), 'Logitech StreamCam');
 });
@@ -87,15 +87,15 @@ test('a disabled camera stays disabled when it is unplugged and plugged back', (
 });
 
 test('moving a camera swaps it with the nearest listed neighbour and stops at either end', () => {
-    const cameras = describeCameras([LOGI, IRIUN, OBS]);
+    const cameras = describeCameras([LOGI, IRIUN, ELGATO]);
     const order = reconcileOrder([], cameras);
     const keys = o => o.map(entry => entry.key);
-    assert.deepEqual(keys(moveCamera(order, cameras, 'OBS Virtual Camera', -1)), ['Iriun Webcam', 'OBS Virtual Camera', 'Logitech StreamCam']);
+    assert.deepEqual(keys(moveCamera(order, cameras, 'Elgato Facecam', -1)), ['Iriun Webcam', 'Elgato Facecam', 'Logitech StreamCam']);
     assert.equal(moveCamera(order, cameras, 'Iriun Webcam', -1), order);
-    assert.equal(moveCamera(order, cameras, 'OBS Virtual Camera', 1), order);
+    assert.equal(moveCamera(order, cameras, 'Elgato Facecam', 1), order);
 
-    const unpluggedMiddle = describeCameras([IRIUN, OBS]);
-    assert.deepEqual(keys(moveCamera(order, unpluggedMiddle, 'Iriun Webcam', 1)), ['OBS Virtual Camera', 'Logitech StreamCam', 'Iriun Webcam']);
+    const unpluggedMiddle = describeCameras([IRIUN, ELGATO]);
+    assert.deepEqual(keys(moveCamera(order, unpluggedMiddle, 'Iriun Webcam', 1)), ['Elgato Facecam', 'Logitech StreamCam', 'Iriun Webcam']);
 });
 
 test('0 and Shift+0 ask the app for the next camera; Ctrl+0 and Alt+0 stay unbound', () => {

@@ -5,6 +5,7 @@
 export const CAMERA_ORDER_KEY = 'streamlight-camera-order';
 
 const isIriun = cam => cam.label.toLowerCase().includes('iriun');
+const isVirtual = cam => /obs virtual|logi capture|virtual/i.test(cam.label);
 
 /**
  * Browser video inputs as { key, deviceId, label }. The key is the label, so a camera keeps its
@@ -24,13 +25,13 @@ export function describeCameras(devices) {
     return cameras;
 }
 
-/** `order` plus every present camera it does not know, appended enabled; an Iriun camera goes first among them. */
+/** `order` plus every present camera it does not know, appended enabled (a virtual one disabled), an Iriun camera first among them. */
 export function reconcileOrder(order, cameras) {
     const known = new Set(order.map(entry => entry.key));
     const added = cameras
         .filter(cam => !known.has(cam.key))
         .sort((a, b) => Number(isIriun(b)) - Number(isIriun(a)));
-    return [...order, ...added.map(cam => ({ key: cam.key, enabled: true }))];
+    return [...order, ...added.map(cam => ({ key: cam.key, enabled: !isVirtual(cam) }))];
 }
 
 /** Keys of the cameras key 0 cycles through: present and enabled, in order. */

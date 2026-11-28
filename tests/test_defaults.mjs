@@ -53,6 +53,14 @@ test('the tuned base values', () => {
     });
 });
 
+test('the render cap starts at the 30 fps of the stream and still cycles 60, Monitor, 30', () => {
+    const app = new StreamLightApp();
+    assert.equal(app.maxFPS, 30);
+    app.pixiApp = { ticker: {} };
+    assert.deepEqual([app.cycleMaxFPS(), app.cycleMaxFPS(), app.cycleMaxFPS()], [60, 0, 30]);
+    assert.equal(app.pixiApp.ticker.maxFPS, 30);
+});
+
 test('the Original color set is the default colors', () => {
     const original = BUILTIN_SETS.find(set => set.name === 'Original');
     assert.deepEqual(original.colors, CONFIG.colorOrder.map(name => hexFromInt(DEFAULTS.colors[name])));

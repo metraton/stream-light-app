@@ -18,9 +18,16 @@ const PATTERNS = ['none', 'chase', 'carousel', 'mirror', 'fill', 'sparkle'];
 const PATTERN_KEYS = ['Q', 'W', 'E', 'R', 'T', 'Y'];
 const PATTERN_WORDS = ['None', 'Chase', 'Carousel', 'Mirror', 'Fill', 'Sparkle'];
 
-const MOVEMENTS = ['none', 'expand', 'equalizer', 'wave', 'broken', 'shake', 'zoomPulse'];
-const MOVEMENT_KEYS = ['A', 'S', 'D', 'F', 'G', 'H', 'J'];
-const MOVEMENT_WORDS = ['None', 'Expand', 'Equalizer', 'Wave', 'Broken', 'Shake', 'Zoom'];
+/** The movement keys in grid order; the Movimiento section repeats this row. */
+export const MOVEMENTS = ['none', 'expand', 'equalizer', 'wave', 'broken', 'shake', 'zoomPulse'];
+export const MOVEMENT_KEYS = ['A', 'S', 'D', 'F', 'G', 'H', 'J'];
+export const MOVEMENT_WORDS = ['None', 'Expand', 'Equalizer', 'Wave', 'Broken', 'Shake', 'Zoom'];
+
+/** What a movement key does: None stops the movement, any other plays it. */
+export function pressMovement(app, movement) {
+    if (movement === 'none') app.stopEffect();
+    else app.playMovement(movement);
+}
 
 /** The hex of a color slot (0-4) as CONFIG.colors holds it now. */
 function slotHex(slot) {
@@ -45,7 +52,7 @@ function setSwatch(el, tint) {
 }
 
 /** Build the uniform two-line button content: key glyph on top, word below. */
-function keyLabel(btn, key, word) {
+export function keyLabel(btn, key, word) {
     btn.innerHTML = '';
     btn.classList.add('key-btn');
     btn.title = word;
@@ -60,7 +67,7 @@ function keyLabel(btn, key, word) {
 }
 
 /** A heading and one row of equal-width key buttons under it; returns the row. */
-function keyRow(sectionEl, title) {
+export function keyRow(sectionEl, title) {
     const header = document.createElement('div');
     header.className = 'subhead';
     header.textContent = title;
@@ -180,12 +187,7 @@ export function createSequencerControls(sectionEl, app) {
         const btn = document.createElement('button');
         keyLabel(btn, MOVEMENT_KEYS[i], MOVEMENT_WORDS[i]);
         btn.addEventListener('click', () => {
-            const movement = MOVEMENTS[i];
-            if (movement === 'none') {
-                app.stopEffect();
-            } else {
-                app.playMovement(movement);
-            }
+            pressMovement(app, MOVEMENTS[i]);
             refreshAll();
             app.refreshPanel();
         });

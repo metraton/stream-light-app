@@ -31,7 +31,8 @@ const RENDER_HEIGHT = 1080;
 
 // Frame-rate caps the panel cycles through; 0 is Pixi's "no cap" (the monitor's refresh rate).
 const MAX_FPS_OPTIONS = [30, 60, 0];
-const DEFAULT_MAX_FPS = 60;
+const DEFAULT_MAX_FPS = 30;
+const FIRST_MOVEMENT = 'expand';
 
 /** A stored easing is one curve name or an array of them, each known to EASING_MAP. */
 function isEasing(value) {
@@ -54,6 +55,7 @@ export class StreamLightApp {
         // Active layer names, the single source of truth for the panel's highlights.
         this.currentGlowMode = BASE_STATE.glow;
         this.currentMovement = BASE_STATE.movement;
+        this.lastMovement = FIRST_MOVEMENT;
         this.currentMood = BASE_STATE.mood;
         this.baseColor = BASE_CAMERA;
         // Panel tweaks per effect ({ rate, easing, intensity }) over the frozen
@@ -213,12 +215,43 @@ export class StreamLightApp {
         this.refreshPanel();
     }
 
-    /** Scale what the movement or glow layer plays now (1 = as defined). */
+    /** Scale the glow playing now, or the movement tweakedMovement() names, playing or not (1 = as defined). */
     setLayerIntensity(layer, intensity) {
         const engine = this._engineFor(layer);
+        const name = layer === 'movement' ? this.tweakedMovement() : engine.active?.name;
+        if (!name) return;
+        if (engine.active?.name === name) engine.setIntensity(intensity);
+        this._setTweak(layer, name, 'intensity', intensity);
+    }
+
+    /** The movement the Movimiento section edits: the one playing, else the last one played. */
+    tweakedMovement() {
+        return this.currentMovement !== 'none' ? this.currentMovement : this.lastMovement;
+    }
+
+    /** True when movement `name` plays with a rate, easing or intensity other than its definition's. */
+    hasMovementTweak(name) {
+        const def = EFFECTS[name];
+        if (!def) return false;
+        const settings = this._settingsFor('movement', name, def);
+        return settings.rate !== def.rate || settings.intensity !== 1
+            || JSON.stringify(settings.easing) !== JSON.stringify(def.easing);
+    }
+
+    /** Forget the edited movement's tweaks; on stage it plays as defined from now on. */
+    resetMovementTweak() {
+        delete this.tweaks.movement[this.tweakedMovement()];
+        this._retunePlaying('movement');
+        this.refreshPanel();
+    }
+
+    _retunePlaying(layer) {
+        const engine = this._engineFor(layer);
         if (!engine.active) return;
+        const { rate, easing, intensity } = this._settingsFor(layer, engine.active.name, engine.active.def);
+        engine.setRate(rate, this._beatNow());
+        engine.setEasing(easing);
         engine.setIntensity(intensity);
-        this._setTweak(layer, engine.active.name, 'intensity', intensity);
     }
 
     /** Per layer, the label of what actually plays and its rate, easing and
@@ -246,8 +279,8 @@ export class StreamLightApp {
     }
 
     /** Replace the tweaks with stored ones, keeping only values the panel could have set
-     *  on an effect that still exists (a removed one such as freeze is dropped); an
-     *  intensity outside the slider's range is clamped to it. */
+     *  on an effect that still exists (a removed one such as freeze is dropped, an intensity
+     *  out of range is clamped); the movement and glow playing now take them at once. */
     importTweaks(saved) {
         this.resetTweaks();
         const defined = { movement: EFFECTS, glow: GLOW_SEQUENCES };
@@ -265,6 +298,8 @@ export class StreamLightApp {
         for (const [pattern, rate] of Object.entries(saved?.color ?? {})) {
             if (Object.hasOwn(PATTERN_RATES, pattern) && RATES.includes(rate)) this.sequencer.patternRates[pattern] = rate;
         }
+        this._retunePlaying('movement');
+        this._retunePlaying('glow');
     }
 
     resetTweaks() {
@@ -338,6 +373,7 @@ export class StreamLightApp {
         if (easing) settings.easing = easing;
         this.effectEngine.play(effectName, def, settings);
         this.currentMovement = effectName;
+        this.lastMovement = effectName;
         this.currentMood = null;           // manual change drops the mood highlight
         this.refreshPanel();
     }

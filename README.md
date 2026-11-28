@@ -75,7 +75,7 @@ This serves the app at `http://localhost:8080` (bound to `127.0.0.1` only), inst
 Serving C:\...\stream-light-app at http://localhost:8080 (bound to 127.0.0.1). Caps Lock toggles live mode (now OFF); Ctrl+C stops.
 ```
 
-The page starts on its own, with no click and no start screen, so it also runs unattended as an OBS Browser Source: it opens the first enabled camera, or shows the test pattern with a notice at the bottom (no camera, access denied, all disabled) when none can be shown. It reports its bound keys once the stage is up, and until then live mode swallows nothing.
+The page starts on its own, with no click and no start screen, so it also runs unattended as an OBS Browser Source: it opens the first enabled camera that shows an image, or shows the test pattern with a notice at the bottom (no camera, access denied, all disabled, none could be opened) when none can be shown. It renders at most 30 fps, the rate of the stream; the panel's Layout section cycles the cap 30 / 60 / Monitor. It reports its bound keys once the stage is up, and until then live mode swallows nothing.
 
 Every row of the key grid has six keys and starts with None:
 
@@ -96,13 +96,16 @@ Tempo follows the song: set the BPM to the track's (60 to 200 in whole beats, wi
 
 - A mood (Shift+Z X C V B N) never changes the BPM; live, it sets colors, so it is a downbeat too. On a cue it waits for the commit like everything else.
 - Space (pause / resume), Escape and `<` never move the downbeat. Escape and the panel's Reset to Defaults keep the BPM; 120 is only the BPM the page starts at.
-- The rate buttons name how long one step lasts: `4 golpes`, `2 golpes`, `1 golpe`, `1/2 golpe` (two steps per beat), `1/4 golpe` (four per beat). Chase and Fill play `1/2 golpe` by default. Rate and easing live only in the Sequencer section's "Sonando ahora", one row per layer (Color, Movimiento, Glow); the Movimiento and Glow sections keep the intensity and Stop.
+- The rate buttons name how long one step lasts: `4 golpes`, `2 golpes`, `1 golpe`, `1/2 golpe` (two steps per beat), `1/4 golpe` (four per beat). Chase and Fill play `1/2 golpe` by default. Rate and easing live only in the Sequencer section's "Sonando ahora", one row per layer (Color, Movimiento, Glow), and act on what plays now; the Glow section keeps the intensity and Stop.
+- The Movimiento section repeats the movement keys (A S D F G H J) and edits one movement, named on its "Ajustando" line: the one playing, else the last one played (Expand before any). Its Intensidad slider works with nothing playing, and the value is used the next time that movement plays. Each movement keeps its own rate, easing and intensity (in presets too), a dot marks a movement key whose values differ from its defaults, and Reset returns only the edited movement to its defaults. Loading a preset retunes the movement and glow playing now.
 
 The panel (`P`) opens on the left at 440 px. Drag its right edge to resize it between 400 and 720 px (never more than 60% of the window); the width is saved in localStorage (`streamlight-panel-width`) and a double click on the edge returns to 440. Every key row is one row of equal buttons. Every slider shares one control (`js/panel/slider.js`): the track is fine near the default and coarse at the ends, the mouse wheel over the track or the number and the arrow keys move one step (about 1/50 of the range), Shift makes a drag, a notch or an arrow ten times finer, a double click returns to the default and the number can be typed. The ranges are kept to the values that read well on stage; a preset or saved layout with a value outside a range loads clamped to it. The panel's sizes and colors are CSS custom properties at the top of `panel.css`.
 
 The clock and the grid rules are in `js/tempo.js`, tested by `tests/test_tempo.mjs`.
 
-One camera is on the stage at a time. `0` steps through the enabled cameras in the order of the panel's Cámaras section, where each plugged-in camera has a checkbox (in or out of the rotation) and ↑ ↓ to reorder it; ● marks the one on stage. The list follows cameras being plugged in and removed for the whole session: a new camera joins the end of the rotation enabled, and when the camera on stage is unplugged or disabled the stage moves to the next enabled one. The order and the on/off state are saved in localStorage (`streamlight-camera-order`), keyed by camera label (device id when there is none), so a camera that comes back keeps its place; on a first start an Iriun camera goes first. The rotation rules are in `js/camera-rotation.js`, tested by `tests/test_camera_rotation.mjs`.
+One camera is on the stage at a time. `0` steps through the enabled cameras in the order of the panel's Cámaras section, where each plugged-in camera has a checkbox (in or out of the rotation) and ↑ ↓ to reorder it; ● marks the one on stage. The list follows cameras being plugged in and removed for the whole session: a new camera joins the end of the rotation enabled, except one whose label matches `obs virtual`, `logi capture` or `virtual`, which is listed disabled until you tick it; and when the camera on stage is unplugged or disabled the stage moves to the next enabled one. The order and the on/off state are saved in localStorage (`streamlight-camera-order`), keyed by camera label (device id when there is none), so a camera that comes back keeps its place and its state; on a first start an Iriun camera goes first. The rotation rules are in `js/camera-rotation.js`, tested by `tests/test_camera_rotation.mjs`.
+
+A camera counts as open only once it shows an image: `setupWebcam` in `js/camera.js` samples the feed for 1.5 s, and a camera that sends no frame, or only black ones (every pixel at or under the video black level of 16), is released and the next enabled camera is tried. That covers an Iriun camera listed while the phone app is not sending and a stopped OBS virtual camera. When no enabled camera shows an image, the test pattern and the "none could be opened" notice stand in. `tests/test_camera_fallback.mjs` checks the virtual-camera rule and this fallback with fake devices and streams.
 
 The text overlay (`9`, or the panel's Texto section) draws the current phrase as hollow Fredoka letters outlined by a thin double line, with a glow and an optional dark band across the frame. It sits above the Pantalla layer, so screen effects never distort it. The panel sets the phrase, saved phrases (seeded with FLASH LIGHT and CANDLE LIGHT, kept in localStorage apart from presets), color (Neón, Columna = first selected color, Blanco, Custom), size, band and its opacity, position (Centro / Arriba / Abajo) and beat behavior (Fijo, Pulso al golpe, Parpadeo neón). Presets save that look as `text` but never whether it shows; a preset from before carries none and loads the defaults.
 
@@ -122,7 +125,7 @@ The panel names a color by its hex, never by its slot: `slotWords` in `js/color-
 
 The panel's Colores section (`js/panel/color-controls.js`) puts the color sets first, as a two-column grid of cards with each set's five colors and its name (the active one outlined in the accent). Under them, "Colores del set" shows the five slot colors as one row of tiles laid out like keys `1`-`5`, each with its key, word and hex; clicking a tile opens the color picker for that slot. Last come the fields to save the current colors as a set and to copy or load a share code.
 
-Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, camera rotation, OBS installer and secrets) and `python -m unittest discover -s tests -v` (the file server, the bridge and the Caps Lock logic, without installing the hook).
+Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimiento section, camera rotation and fallback, OBS installer and secrets) and `python -m unittest discover -s tests -v` (the file server, the bridge and the Caps Lock logic, without installing the hook).
 
 ### Set up OBS on a new machine
 
@@ -216,6 +219,8 @@ tests/test_text_overlay.mjs tests for the text overlay's phrases, preset restore
 tests/test_defaults.mjs tests that startup, Reset to Defaults, Original and old presets share the tuned base
 tests/test_base_color.mjs tests for the | base: cycle order and skipped colors, Shift+|, Escape, moods, presets, the -1 look
 tests/test_camera_rotation.mjs tests for the camera rotation: order, disabled cameras, unplug and plug, saved order, key 0
+tests/test_camera_fallback.mjs tests that virtual cameras join disabled and that a camera with no image or only black falls to the next one
+tests/test_movement_panel.mjs tests for the Movimiento section: its keys, intensity with nothing playing, the tweak dot, Reset, presets retuning the movement on stage
 tests/test_obs_secrets.mjs fails if a file under obs/ carries a stream key, server or YouTube token, or turns the Replay Buffer off
 tests/test_obs_merge.mjs runs the merge rules and the real installer on tests/fixtures/obs/ (fake secrets) and checks what it keeps and updates
 ```

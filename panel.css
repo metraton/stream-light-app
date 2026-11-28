@@ -192,6 +192,19 @@
 }
 .btn-key { font-size: var(--fs-md); font-weight: bold; }
 .btn-word { font-size: var(--fs-2xs); opacity: 0.85; text-align: center; }
+/* A movement key whose rate, easing or intensity is not its default */
+.control-panel .key-btn.has-tweak { position: relative; }
+.control-panel .key-btn.has-tweak::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-accent);
+}
+.control-panel .key-btn.has-tweak.is-active::after { background: var(--c-on-accent); }
 .control-panel .swatch-btn { border: 2px solid var(--swatch, var(--c-border)); }
 .control-panel .swatch-btn.is-active { background: var(--swatch); border-color: var(--swatch); color: var(--c-on-accent); }
 /* The | button's swatch: what unlit columns show, the camera placeholder while that is the camera */
