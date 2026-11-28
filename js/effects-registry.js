@@ -10,6 +10,8 @@
 // the definitions load in Node for the tests. An effect on is one more render
 // pass per column.
 
+import { COLUMN_COLOR_LABEL, WHITE_LABEL } from './color-labels.js';
+
 const WHITE = 0xffffff;
 
 // Pixi 8's standard filter vertex stage: maps the filter quad to the output
@@ -215,8 +217,8 @@ const ascii = {
             key: 'color',
             label: 'Color',
             options: [
-                { value: 'column', label: 'Columna' },
-                { value: 'white', label: 'Blanco' },
+                { value: 'column', label: COLUMN_COLOR_LABEL },
+                { value: 'white', label: WHITE_LABEL },
                 { value: 'original', label: 'Original' },
             ],
         },
@@ -340,7 +342,7 @@ const xray = {
             options: [
                 { value: 'none', label: 'Ninguno' },
                 { value: 'cyan', label: 'Cian' },
-                { value: 'column', label: 'Columna' },
+                { value: 'column', label: COLUMN_COLOR_LABEL },
             ],
         },
     ],
@@ -432,7 +434,7 @@ const halftone = {
         {
             key: 'tone',
             label: 'Tono',
-            options: [{ value: 'gray', label: 'Gris' }, { value: 'color', label: 'Color' }],
+            options: [{ value: 'gray', label: 'Gris' }, { value: 'color', label: COLUMN_COLOR_LABEL }],
         },
     ],
     create(params) {
@@ -605,7 +607,7 @@ const neon = {
         {
             key: 'color',
             label: 'Color',
-            options: [{ value: 'column', label: 'Columna' }, { value: 'white', label: 'Blanco' }],
+            options: [{ value: 'column', label: COLUMN_COLOR_LABEL }, { value: 'white', label: WHITE_LABEL }],
         },
     ],
     create(params, context) {

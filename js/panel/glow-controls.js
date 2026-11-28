@@ -2,15 +2,16 @@
 // Built like Movimiento: the active glow, its triggers, the shared intensity
 // and Stop controls, then the look (color, and an Avanzado fold).
 import { CONFIG, DEFAULTS } from '../config.js';
+import { COLUMN_COLOR_LABEL, WHITE_LABEL, CUSTOM_LABEL } from '../color-labels.js';
 import { GLOW_QUICK } from '../glow-map.js';
 import { createSlider } from './slider.js';
 import { activeLine, buttonRow } from './layer-controls.js';
 import { createLayerTweaks, markChoice } from './effect-controls.js';
 
-const COLOR_MODES = [
-    { value: 'column', label: 'Column' },
-    { value: 'white',  label: 'White' },
-    { value: 'custom', label: 'Custom' },
+export const COLOR_MODES = [
+    { value: 'column', label: COLUMN_COLOR_LABEL },
+    { value: 'white',  label: WHITE_LABEL },
+    { value: 'custom', label: CUSTOM_LABEL },
 ];
 
 /** The Avanzado sliders over CONFIG.glow; their ranges also bound what a preset may load. */
@@ -83,7 +84,7 @@ export function createGlowControls(sectionEl, app) {
     const customColor = document.createElement('input');
     customColor.type = 'color';
     customColor.className = 'color-input';
-    customColor.title = 'Custom';
+    customColor.title = CUSTOM_LABEL;
     customColor.value = '#' + g.customColor.toString(16).padStart(6, '0');
     customColor.addEventListener('input', () => {
         g.customColor = parseInt(customColor.value.slice(1), 16);

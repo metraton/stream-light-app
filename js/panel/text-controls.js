@@ -2,6 +2,7 @@
 // Edits CONFIG.text (saved in presets) and the saved-phrase list (its own
 // localStorage key, overlay-text.js PHRASES_KEY); visibility stays on the overlay.
 import { CONFIG, DEFAULTS } from '../config.js';
+import { COLUMN_COLOR_LABEL, WHITE_LABEL, CUSTOM_LABEL } from '../color-labels.js';
 import {
     MAX_PHRASE_LENGTH, TEXT_SIZE, normalizePhrase, addPhrase, removePhrase, loadPhrases, savePhrases,
 } from '../overlay-text.js';
@@ -9,11 +10,11 @@ import { createSlider } from './slider.js';
 import { buttonRow } from './layer-controls.js';
 import { markChoice } from './effect-controls.js';
 
-const COLOR_MODES = [
+export const COLOR_MODES = [
+    { value: 'column', label: COLUMN_COLOR_LABEL },
     { value: 'neon',   label: 'Neón' },
-    { value: 'column', label: 'Columna' },
-    { value: 'white',  label: 'Blanco' },
-    { value: 'custom', label: 'Custom' },
+    { value: 'white',  label: WHITE_LABEL },
+    { value: 'custom', label: CUSTOM_LABEL },
 ];
 const POSITIONS = [
     { value: 'center', label: 'Centro' },
@@ -96,7 +97,7 @@ export function createTextControls(sectionEl, app) {
     const customColor = document.createElement('input');
     customColor.type = 'color';
     customColor.className = 'color-input';
-    customColor.title = 'Custom';
+    customColor.title = CUSTOM_LABEL;
     customColor.value = '#' + text.customColor.toString(16).padStart(6, '0');
     customColor.addEventListener('input', () => {
         text.customColor = parseInt(customColor.value.slice(1), 16);

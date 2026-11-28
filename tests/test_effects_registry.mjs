@@ -98,7 +98,7 @@ test('posterize snaps 0-1 onto exactly `levels` values and keeps black and white
     assert.equal(posterize(2, 4), 1);
 });
 
-test('Posterizado levels run 2-8 and Contorno neón offers Columna or Blanco', () => {
+test('Posterizado levels run 2-8 and Contorno neón offers Color de columna or Blanco', () => {
     const levels = effectById('posterize').params.find(p => p.key === 'levels');
     assert.deepEqual([levels.min, levels.max, levels.decimals], [2, 8, 0]);
     const color = effectById('neon').params.find(p => p.key === 'color');
@@ -129,7 +129,7 @@ test('at the defaults a dark room inverts across the full tonal range, not to a 
     assert.ok(xrayNegative(0.2, XRAY.exposure, XRAY.contrast) < 1 - 0.2);
 });
 
-test('Rayos X offers Ninguno, Cian and Columna tints and defaults to the column tint with no edge glow', () => {
+test('Rayos X offers Ninguno, Cian and Color de columna tints and defaults to the column tint with no edge glow', () => {
     const tint = effectById('xray').params.find(p => p.key === 'tint');
     assert.deepEqual(tint.options.map(o => o.value), ['none', 'cyan', 'column']);
     assert.equal(XRAY.tint, 'column');
@@ -198,7 +198,7 @@ test('every effect default lies within its slider range or among its options', (
     }
 });
 
-test('ASCII offers Columna, Blanco and Original colors', () => {
+test('ASCII offers Color de columna, Blanco and Original colors', () => {
     const color = effectById('ascii').params.find(p => p.key === 'color');
     assert.deepEqual(color.options.map(o => o.value), ['column', 'white', 'original']);
 });

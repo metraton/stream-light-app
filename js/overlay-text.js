@@ -31,7 +31,7 @@ const PULSE_BOOST = 2;
 export function defaultTextSettings() {
     return {
         phrase: SEED_PHRASES[0],
-        colorMode: 'neon',
+        colorMode: 'column',
         customColor: WHITE,
         size: TEXT_SIZE.default,
         position: 'center',
@@ -115,7 +115,7 @@ export function savePhrases(phrases, storage = localStorage) {
 
 // --- Look ---
 
-/** The text color for `settings`: Columna is the first selected color (Empty
+/** The text color for `settings`: Color de columna is the first selected color (Empty
  *  skipped), white while none is selected. */
 export function textColor(settings, selectedColors, colors, colorOrder) {
     switch (settings.colorMode) {
