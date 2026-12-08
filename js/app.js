@@ -7,7 +7,7 @@ import { GLOW_SEQUENCES } from './glow-sequences.js';
 import { GLOW_MODE_SEQUENCE, canonicalGlowMode } from './glow-map.js';
 import { BASE_STATE } from './mood-map.js';
 import { EASING_MAP } from './easing.js';
-import { GOLPES } from './tempo.js';
+import { GOLPES, GOLPE_LAYERS, DEFAULT_GOLPE } from './tempo.js';
 import { ColorSequencer } from './color-sequencer.js';
 import { BASE_CAMERA, frameLooks, nextBase, restoreBase } from './base-color.js';
 import { ColumnManager } from './columns.js';
@@ -62,6 +62,7 @@ export class StreamLightApp {
         this.lastEffect = null;
         // Panel tweaks per effect ({ easing, intensity }) over the frozen definitions.
         this.tweaks = { movement: {}, glow: {} };
+        this._layerGolpes = { movement: DEFAULT_GOLPE, glow: DEFAULT_GOLPE };
         this.stagedChanges = [];
         // The rotation order (camera-rotation.js) and the cameras the browser lists now;
         // activeCameraKey is null while the test pattern stands in for a camera.
@@ -179,11 +180,11 @@ export class StreamLightApp {
         return layer === 'movement' ? this.effectEngine : this.glowEngine;
     }
 
-    /** What `name` plays with: the global golpe, and the panel's tweak over the definition's easing. */
+    /** What `name` plays with: its layer's golpe, and the panel's tweak over the definition's easing. */
     _settingsFor(layer, name, def) {
         const tweak = this.tweaks[layer][name] ?? {};
         return {
-            golpe: this.golpe,
+            golpe: this.golpeOf(layer),
             easing: tweak.easing ?? def.easing,
             intensity: tweak.intensity ?? 1,
         };
@@ -193,19 +194,34 @@ export class StreamLightApp {
         (this.tweaks[layer][name] ??= {})[field] = value;
     }
 
-    /** The global golpe (tempo.js GOLPES), held by the sequencer beside the BPM. */
-    get golpe() {
-        return this.sequencer.golpe;
+    /** The golpe (tempo.js GOLPES) of 'color', 'movement' or 'glow'. */
+    golpeOf(layer) {
+        return layer === 'color' ? this.sequencer.golpe : this._layerGolpes[layer];
     }
 
-    /** Step every layer at `golpe` from now, each keeping its current step on the grid. */
-    setGolpe(golpe) {
-        if (!GOLPES.includes(golpe)) return;
-        const beat = this._beatNow();
-        this.sequencer.setGolpe(golpe);
-        this.effectEngine.setGolpe(golpe, beat);
-        this.glowEngine.setGolpe(golpe, beat);
+    /** The three golpes as { color, movement, glow }. */
+    get golpes() {
+        return Object.fromEntries(GOLPE_LAYERS.map(({ layer }) => [layer, this.golpeOf(layer)]));
+    }
+
+    /** Step one layer at `golpe` from now, keeping its current step on the grid. */
+    setGolpe(layer, golpe) {
+        this._setGolpes({ [layer]: golpe });
         this.refreshPanel();
+    }
+
+    _setGolpes(golpes) {
+        const beat = this._beatNow();
+        for (const { layer } of GOLPE_LAYERS) {
+            const golpe = golpes[layer];
+            if (!GOLPES.includes(golpe)) continue;
+            if (layer === 'color') {
+                this.sequencer.setGolpe(golpe);
+            } else {
+                this._layerGolpes[layer] = golpe;
+                this._engineFor(layer).setGolpe(golpe, beat);
+            }
+        }
     }
 
     /** Set the easing curve of the movement or glow playing now. */
@@ -344,7 +360,7 @@ export class StreamLightApp {
         this.clearMood();
     }
 
-    /** Play a movement effect (independent from color) at the golpe; easing overrides its own. */
+    /** Play a movement effect (independent from color) at the movement golpe; easing overrides its own. */
     playMovement(effectName, easing = null) {
         this._dispatch(() => this._playMovement(effectName, easing));
     }
@@ -353,7 +369,7 @@ export class StreamLightApp {
         this._dispatch(() => this._stopMovement());
     }
 
-    /** Set the glow layer to a quick mode (glow-map.js) at the golpe; removed mode
+    /** Set the glow layer to a quick mode (glow-map.js) at the glow golpe; removed mode
      *  names are translated. easing overrides the sequence's own. */
     setGlowMode(requestedMode, easing = null) {
         this._dispatch(() => this._setGlowMode(requestedMode, easing));
@@ -409,9 +425,9 @@ export class StreamLightApp {
         this.currentMood = null;
     }
 
-    /** Apply a mood (mood-map.js): colors, pattern, movement and glow, plus the
-     *  movement and glow easings it names; BPM and golpe stay, an old `rates` is
-     *  ignored. Live, the press is a downbeat and every layer starts on it, the
+    /** Apply a mood (mood-map.js): colors, pattern, movement, glow, the three
+     *  golpes and the movement and glow easings it names; the BPM stays, an old
+     *  `rates` is ignored. Live, the press is a downbeat and every layer starts on it, the
      *  color rotation from frame 0 even when it was paused. While a cue is armed
      *  the colors and pattern go to the pending combo and the rest waits for the commit.
      *  @param {object} mood - mood definition
@@ -421,6 +437,7 @@ export class StreamLightApp {
         this.sequencer.setPattern(mood.pattern);
         if (!this.sequencer.staging) this.downbeat();
         this._dispatch(() => {
+            this._setGolpes(mood.golpes ?? {});
             this.sequencer.play(true);
 
             if (mood.movement && mood.movement !== 'none') {
@@ -476,11 +493,12 @@ export class StreamLightApp {
     }
 
     /** Return every performance layer to BASE_STATE, playing with no colors
-     *  (Escape, Reset to Defaults); the BPM and golpe stay as they are. Layout, filters, the base, rotation and
-     *  the FPS cap are not performance layers and stay as they are. */
+     *  (Escape, Reset to Defaults) with every golpe back to 1 golpe; the BPM stays as it is. Layout, filters,
+     *  the base, rotation and the FPS cap are not performance layers and stay as they are. */
     resetToBase() {
         this.sequencer.resetToBase();
         this.stagedChanges = [];
+        this._setGolpes({ color: DEFAULT_GOLPE, movement: DEFAULT_GOLPE, glow: DEFAULT_GOLPE });
         this._resetLayersToBase();
         this.refreshPanel();
     }

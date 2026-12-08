@@ -213,7 +213,7 @@ test('6 and Shift+6 select each color once in a fresh random order and change no
         const app = fakeApp();
         const seq = app.sequencer;
         seq.setPattern('mirror');
-        app.setGolpe(4);
+        app.setGolpe('color', 4);
         seq.setBPM(150);
         const orders = new Set();
         for (let i = 0; i < 20; i++) {

@@ -228,7 +228,15 @@
     gap: var(--sp-2);
 }
 .control-row > :last-child { grid-column: 2 / -1; }
+/* A golpe row: the layer's name, then its five golpe buttons */
+.golpe-row {
+    display: grid;
+    grid-template-columns: var(--label-w) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--sp-2);
+}
 .slider-row label,
+.golpe-row label,
 .control-row label { font-size: var(--fs-sm); color: var(--c-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slider-row input[type="range"] {
     width: 100%;

@@ -1,5 +1,5 @@
 // --- Tempo: the master beat clock and the beat-driven sequence player ---
-// BPM and golpe are the only tempo. Every layer advances `rate` sequence steps per beat and
+// One BPM and a golpe per layer are the only tempo. Every layer advances `rate` sequence steps per beat and
 // sits at step = beat * rate + offset with a whole-number offset, so every step
 // boundary falls on the beat grid counted from the last downbeat (a color press).
 import { EASING_MAP } from './easing.js';
@@ -8,6 +8,13 @@ import { EASING_MAP } from './easing.js';
 export const GOLPES = [0.25, 0.5, 1, 2, 4];
 export const GOLPE_LABELS = new Map([[0.25, '4 golpes'], [0.5, '2 golpes'], [1, '1 golpe'], [2, '1/2 golpe'], [4, '1/4 golpe']]);
 export const DEFAULT_GOLPE = 1;
+
+/** The layers that each step at their own golpe, in panel order, with their row labels. */
+export const GOLPE_LAYERS = [
+    { layer: 'color', label: 'Color' },
+    { layer: 'movement', label: 'Movimiento' },
+    { layer: 'glow', label: 'Glow' },
+];
 
 /** Sequence steps an effect plays per golpe; a layer's rate is golpe * this. */
 export function stepsPerGolpe(def) {

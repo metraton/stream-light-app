@@ -1,9 +1,9 @@
-// --- Tempo: the BPM and the golpe, the two global speeds, at the top of the panel ---
-import { BPM_MIN, BPM_MAX, GOLPES, GOLPE_LABELS } from '../tempo.js';
+// --- Tempo: the BPM and the Color, Movimiento and Glow golpes, at the top of the panel ---
+import { BPM_MIN, BPM_MAX, GOLPES, GOLPE_LABELS, GOLPE_LAYERS } from '../tempo.js';
 import { buttonRow } from './layer-controls.js';
 import { markChoice } from './effect-controls.js';
 
-/** Builds the BPM row and the golpe row under it; returns their refresh callback. */
+/** Builds the BPM row and one golpe row per layer under it; returns their refresh callback. */
 export function createTempoControls(sectionEl, app) {
     const seq = app.sequencer;
 
@@ -39,14 +39,22 @@ export function createTempoControls(sectionEl, app) {
     bpmRow.append(bpmLabel, bpmSlider, bpmBox);
     sectionEl.appendChild(bpmRow);
 
-    const golpeBtns = buttonRow(sectionEl, GOLPES.map(g => GOLPE_LABELS.get(g)), i => app.setGolpe(GOLPES[i]));
-    golpeBtns[0].parentElement.classList.add('golpe-row');
-    for (const btn of golpeBtns) btn.title = 'Golpe: cada cuánto avanzan color, movimiento y glow';
+    const golpeRows = GOLPE_LAYERS.map(({ layer, label }) => {
+        const row = document.createElement('div');
+        row.className = 'golpe-row';
+        const rowLabel = document.createElement('label');
+        rowLabel.textContent = label;
+        row.appendChild(rowLabel);
+        const btns = buttonRow(row, GOLPES.map(g => GOLPE_LABELS.get(g)), i => app.setGolpe(layer, GOLPES[i]));
+        for (const btn of btns) btn.title = `Golpe de ${label.toLowerCase()}: cada cuánto avanza`;
+        sectionEl.appendChild(row);
+        return { layer, btns };
+    });
 
     function refresh() {
         if (document.activeElement !== bpmBox) bpmBox.value = seq.bpm;
         bpmSlider.value = seq.bpm;
-        markChoice(golpeBtns, i => GOLPES[i] === app.golpe);
+        for (const { layer, btns } of golpeRows) markChoice(btns, i => GOLPES[i] === app.golpeOf(layer));
     }
 
     refresh();

@@ -59,7 +59,7 @@ test('a dot marks each movement whose easing or intensity differs from its defau
     app.setLayerIntensity('movement', 1.2);
     app.playMovement('shake');
     app.setLayerEasing('movement', 'step');
-    app.setGolpe(4);
+    app.setGolpe('movement', 4);
     refresh();
     assert.deepEqual(dotted(sectionEl), ['Wave', 'Shake']);
     app.setLayerEasing('movement', 'linear');

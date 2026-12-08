@@ -1,8 +1,6 @@
 // --- Color Sequencer: pattern-based color cycling for columns ---
-// Owns the selected colors, the pattern and the master tempo (BPM and golpe),
-// turns the colors into frames (one color index per column) and steps one frame
-// per golpe. Independent of the movement and glow layers, which read the beat
-// and the golpe from here.
+// Owns the selected colors, the pattern, the beat clock (BPM) and the color golpe; turns the
+// colors into frames (one color index per column), one per color golpe.
 
 import { CONFIG } from './config.js';
 import { BASE_STATE } from './mood-map.js';
@@ -312,7 +310,7 @@ export class ColorSequencer {
         return this.clock.beatAt(now);
     }
 
-    /** The global golpe (tempo.js GOLPES): golpes per beat, one frame each. */
+    /** The color golpe (tempo.js GOLPES): golpes per beat, one frame each. */
     get golpe() {
         return this.phase.rate;
     }

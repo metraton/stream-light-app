@@ -86,17 +86,17 @@ Every row of the key grid has six keys and starts with None:
 | `Q W E R T Y` | Pattern (Shift plays its variant, shown as ⇄) | None, Chase, Carousel, Mirror, Fill, Sparkle |
 | `A S D F G H J` | Movement | None, Expand, Equalizer, Wave, Broken, Shake, Zoom (Golpe de zoom: every panel swells 4% on each golpe and settles) |
 | `Z X C V B N` | Glow | None, Sweep, Breathe, Alternate, Pulse, Strobe |
-| `Shift+Z X C V B N` | Mood | Calm, Groove, Build, Tension, Peak, Mystic (`<` is Mood None) |
+| `Shift+Z X C V B N` | Mood | Calm, Groove, Build, Tension, Peak, Mystic, each with its own Color, Movimiento and Glow golpes (`<` is Mood None) |
 | `Backspace` / `Space` | Cue | stage a new combo (colors, pattern, movement, glow, mood; BPM stays live) while the live one plays / commit it in press order; with no cue staged, Space does nothing |
 | `Shift+Space` | Pause | pause / resume the color rotation; the app starts playing and only this key pauses it |
-| `Escape` | Base state | no colors, every layer None, playing even after a pause (the first color pressed moves at once); the BPM, base, layout, filters, rotation and FPS cap stay |
+| `Escape` | Base state | no colors, every layer None, the Color, Movimiento and Glow golpes back to `1 golpe`, playing even after a pause (the first color pressed moves at once); the BPM, base, layout, filters, rotation and FPS cap stay |
 | `+` / `´`, `0`, `P` | Other | BPM up/down by 1 (Shift: by 5; 60 to 200), next enabled camera (Shift+0 too), panel |
 | `8` / `Shift+8` | Efectos | turn the last chosen effect (any of the Efectos list) off or back on, with its params; nothing until one was chosen / turn on the next effect in list order (after VHS / CRT comes ASCII; from nothing, ASCII) with its defaults |
 | `9` | Text | fade the text overlay in or out (250 ms); Shift+9 stays unbound |
 
 Tempo follows the song: set the BPM to the track's (60 to 200 in whole beats, with `+` / `´` or the panel's BPM slider and number box), then press a color on a kick. A color press, live or as part of a cue commit that changes the colors, is the downbeat: the beat clock restarts so that press is beat 0 at the current BPM, and pattern, movement and glow all start their first step on it. Every layer counts its steps from that downbeat, so they stay aligned: a pattern, movement, glow or golpe change takes effect at once but its next step still lands on the beat grid, and only the next color press moves the downbeat.
 
-The golpe is the one speed for everything, set beside the BPM at the top of the Sequencer section: `4 golpes` (a step every 4 beats), `2 golpes`, `1 golpe` (the default, a step per beat), `1/2 golpe` (two per beat) and `1/4 golpe` (four per beat). Color pattern, movement and glow all step at it, and no pattern, effect or mood has a speed of its own. What one golpe plays depends on the effect:
+Each layer has its own golpe, set in three rows under the BPM at the top of the Sequencer section: Color, Movimiento and Glow, each with `4 golpes` (a step every 4 beats), `2 golpes`, `1 golpe` (the default, a step per beat), `1/2 golpe` (two per beat) and `1/4 golpe` (four per beat). The color pattern steps at the Color golpe, the movement at the Movimiento golpe and the glow at the Glow golpe; no pattern or effect has a speed of its own. What one golpe plays depends on the effect:
 
 | Effect | One golpe is |
 |--------|--------------|
@@ -108,16 +108,26 @@ The golpe is the one speed for everything, set beside the BPM at the top of the 
 | Pulse, Strobe | one flash (ON then OFF) |
 | Breathe | one whole breath (low to high and back) |
 
-At `1 golpe`, Wave and Breathe run faster than their old defaults (a wave every beat instead of every 8, a breath every beat instead of every 4), and Chase, Fill, Sweep, Shake and Strobe slower; pick another golpe to change them all at once.
+A mood sets the three golpes and never the BPM:
 
-- A mood (Shift+Z X C V B N) never changes the BPM or the golpe; live, it sets colors, so it is a downbeat too. On a cue it waits for the commit like everything else.
-- Shift+Space (pause / resume), Escape and `<` never move the downbeat. Escape and the panel's Reset to Defaults keep the BPM and the golpe; 120 BPM and `1 golpe` are only what the page starts at. Like the BPM, the golpe is not saved in presets; a preset or mood saved with per-layer rates loads and ignores them.
+| Mood | Color | Movimiento | Glow |
+|------|-------|------------|------|
+| Calm | 4 golpes | 2 golpes | 2 golpes |
+| Groove | 2 golpes | 1 golpe | 1 golpe |
+| Build | 1 golpe | 1/2 golpe | 1/2 golpe |
+| Tension | 1 golpe | 1/4 golpe | 1/2 golpe |
+| Peak | 1/2 golpe | 1/4 golpe | 1/4 golpe |
+| Mystic | 4 golpes | 2 golpes | 4 golpes |
+
+- A golpe button changes only its layer, at once, keeping that layer's step on the beat grid. It holds through patterns, movements, glows and cues until another mood is chosen or Escape, which returns all three rows to `1 golpe`.
+- A mood (Shift+Z X C V B N) never changes the BPM; live, it sets colors, so it is a downbeat too. On a cue it waits for the commit like everything else, its golpes included.
+- Shift+Space (pause / resume), Escape and `<` never move the downbeat. Escape and the panel's Reset to Defaults keep the BPM and put the three golpes on `1 golpe`; 120 BPM is only what the page starts at. Like the BPM, the golpes are not saved in presets; a preset or mood saved with old per-layer rates loads and ignores them.
 - The Sequencer section's "Sonando ahora" names what each layer plays (Color, Movimiento, Glow) and keeps the easing row for Movimiento and Glow, acting on what plays now; the Glow section keeps the intensity and Stop.
 - The Movimiento section repeats the movement keys (A S D F G H J) and edits one movement, named on its "Ajustando" line: the one playing, else the last one played (Expand before any). Its Intensidad slider works with nothing playing, and the value is used the next time that movement plays. Each movement keeps its own easing and intensity (in presets too), a dot marks a movement key whose values differ from its defaults, and Reset returns only the edited movement to its defaults. Loading a preset retunes the movement and glow playing now.
 
 The panel (`P`) opens on the left at 440 px. Drag its right edge to resize it between 400 and 720 px (never more than 60% of the window); the width is saved in localStorage (`streamlight-panel-width`) and a double click on the edge returns to 440. Every key row is one row of equal buttons. Every slider shares one control (`js/panel/slider.js`): the track is fine near the default and coarse at the ends, the mouse wheel over the track or the number and the arrow keys move one step (about 1/50 of the range), Shift makes a drag, a notch or an arrow ten times finer, a double click returns to the default and the number can be typed. The ranges are kept to the values that read well on stage; a preset or saved layout with a value outside a range loads clamped to it. The panel's sizes and colors are CSS custom properties at the top of `panel.css`.
 
-The clock, the golpe and the grid rules are in `js/tempo.js`, tested by `tests/test_tempo.mjs` and `tests/test_golpe.mjs`.
+The clock, the golpes and the grid rules are in `js/tempo.js`, tested by `tests/test_tempo.mjs` and `tests/test_golpe.mjs`.
 
 One camera is on the stage at a time. `0` steps through the enabled cameras in the order of the panel's Cámaras section, where each plugged-in camera has a checkbox (in or out of the rotation) and ↑ ↓ to reorder it; ● marks the one on stage. The list follows cameras being plugged in and removed for the whole session: a new camera joins the end of the rotation enabled, except one whose label matches `obs virtual`, `logi capture` or `virtual`, which is listed disabled until you tick it (a list saved before that rule gets those cameras disabled once, on the first load that finds no `streamlight-camera-order-version` marker; later choices stick); and when the camera on stage is unplugged or disabled the stage moves to the next enabled one. The order and the on/off state are saved in localStorage (`streamlight-camera-order`), keyed by camera label (device id when there is none), so a camera that comes back keeps its place and its state; on a first start an Iriun camera goes first. The rotation rules are in `js/camera-rotation.js`, tested by `tests/test_camera_rotation.mjs`.
 
@@ -131,7 +141,7 @@ The base (`|`, `js/base-color.js`) is what a column the pattern leaves unlit sho
 
 Pattern variants (`js/color-sequencer.js` `PATTERN_VARIANTS`): Carousel reversed runs the same frames backwards. Chase, Mirror, Fill and Sparkle negative swap lit and unlit columns: each selected color in turn fills the row and the columns the normal pattern lights for that color alone become gaps, so Chase is a full row with a travelling gap and Fill empties the row column by column. None has no variant, so Shift+Q is Q. A plain key always picks the normal pattern; pressing Shift again keeps the variant; moods play the normal pattern.
 
-The tuned values in code are the app's base, and presets sit on top of it. The base state and the six moods (Calm, Groove, Build, Tension, Peak, Mystic: colors, pattern, movement and glow, plus easings where set; the base state also holds the 120 BPM the page starts at) are defined once, in `js/mood-map.js`; layout, colors, glow look, filters, effects and text look in `CONFIG` in `js/config.js`; each effect's easing, and the `stepsPerGolpe` of the few that play more than one step per golpe, in `js/effects.js` and `js/glow-sequences.js`. `DEFAULTS` is a copy of `CONFIG` taken at load, so startup, Reset to Defaults and the Original color set all give the same values; the only exception is the layout, where a default saved from the Layout section wins until it is cleared. A preset's tweaks for an effect that no longer exists (the removed congelado and desfase) are dropped on load, and so are the per-effect and per-pattern rates presets saved before the global golpe. `tests/test_defaults.mjs` pins these values.
+The tuned values in code are the app's base, and presets sit on top of it. The base state and the six moods (Calm, Groove, Build, Tension, Peak, Mystic: colors, pattern, movement, glow and the three golpes, plus easings where set; the base state also holds the 120 BPM the page starts at) are defined once, in `js/mood-map.js`; layout, colors, glow look, filters, effects and text look in `CONFIG` in `js/config.js`; each effect's easing, and the `stepsPerGolpe` of the few that play more than one step per golpe, in `js/effects.js` and `js/glow-sequences.js`. `DEFAULTS` is a copy of `CONFIG` taken at load, so startup, Reset to Defaults and the Original color set all give the same values; the only exception is the layout, where a default saved from the Layout section wins until it is cleared. A preset's tweaks for an effect that no longer exists (the removed congelado and desfase) are dropped on load, and so are the per-effect and per-pattern rates presets saved before the golpes. `tests/test_defaults.mjs` pins these values.
 
 Live state is shown only in the window title, never inside the page, because OBS Window Capture records the page content and not the title bar: `Stream Light — EN VIVO` while live, `Stream Light` when not, and `Stream Light — sin conexión` while the page has lost its connection to `serve.py`. The title is visible on the taskbar and in Alt+Tab.
 
@@ -237,7 +247,7 @@ js/*.js             rendering engines: columns, effects, glow, color sequencer, 
 tests/test_serve.py    tests for the file server, the bridge and the Caps Lock live-mode logic
 tests/test_patterns.mjs tests for the color patterns, the key grid and JS syntax
 tests/test_tempo.mjs tests for the downbeat on a color press, the shared beat grid, mood BPM and the BPM keys and bounds
-tests/test_golpe.mjs tests for the global golpe: one speed for every layer, what one golpe plays per effect, old rates ignored, the panel rows
+tests/test_golpe.mjs tests for the per-layer golpes: each layer at its own, moods and Escape, what one golpe plays per effect, old rates ignored, the panel rows
 tests/test_color_filter.mjs tests for the Color panel math and the old-preset migration
 tests/test_panel_controls.mjs tests for the panel width (clamp, saved width, reset), slider steps and the narrowed ranges
 tests/test_text_overlay.mjs tests for the text overlay's phrases, preset restore, fade, flicker and key 9

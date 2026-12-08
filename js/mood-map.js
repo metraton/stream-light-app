@@ -19,19 +19,22 @@ export const BASE_STATE = Object.freeze({
     playing: true,
 });
 
-// A mood carries no speed: every layer plays at the global golpe and BPM. The
-// optional `easings` sets a movement or glow curve, which must be a panel easing
-// (layer-controls.js EASING_MODES) or its button never highlights; a layer it
-// omits plays the effect's own curve. Applying a mood does not change the
-// easing an effect is remembered with.
+// `golpes` are golpes per beat (tempo.js GOLPES: 0.25 is '4 golpes'); a mood never sets the BPM.
+// `easings` must name panel easings (layer-controls.js EASING_MODES) or their buttons never highlight.
 export const MOODS = {
-    calm:    { colors: [1],             pattern: 'none',     movement: 'wave',      glow: 'breathe' },
-    groove:  { colors: [1, 3],          pattern: 'carousel', movement: 'wave',      glow: 'pulse' },
-    build:   { colors: [2, 0],          pattern: 'fill',     movement: 'broken',    glow: 'sweep' },
+    calm:    { colors: [1],             pattern: 'none',     movement: 'wave',      glow: 'breathe',
+               golpes: { color: 0.25, movement: 0.5, glow: 0.5 } },
+    groove:  { colors: [1, 3],          pattern: 'carousel', movement: 'wave',      glow: 'pulse',
+               golpes: { color: 0.5, movement: 1, glow: 1 } },
+    build:   { colors: [2, 0],          pattern: 'fill',     movement: 'broken',    glow: 'sweep',
+               golpes: { color: 1, movement: 2, glow: 2 } },
     tension: { colors: [2, 4],          pattern: 'mirror',   movement: 'shake',     glow: 'pulse',
+               golpes: { color: 1, movement: 4, glow: 2 },
                easings: { glow: 'easeInOutCubic' } },
-    peak:    { colors: [0, 1, 2, 3, 4], pattern: 'carousel', movement: 'shake',     glow: 'alternate' },
+    peak:    { colors: [0, 1, 2, 3, 4], pattern: 'carousel', movement: 'shake',     glow: 'alternate',
+               golpes: { color: 2, movement: 4, glow: 4 } },
     mystic:  { colors: [4],             pattern: 'none',     movement: 'equalizer', glow: 'sweep',
+               golpes: { color: 0.25, movement: 0.5, glow: 0.25 },
                easings: { glow: 'linear' } },
 };
 

@@ -1,6 +1,5 @@
 // Every color-mode option list names its column-color choice "Color de columna"
 // and starts on it, and shares one label per meaning across Glow, Texto and effects.
-// Run: node --test tests/test_color_mode_labels.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EFFECTS } from '../js/effects-registry.js';
