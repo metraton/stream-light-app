@@ -5,6 +5,7 @@ While live, a Windows low-level keyboard hook (WH_KEYBOARD_LL, no admin rights
 needed) swallows every keystroke the page reports as bound and relays it to the
 page as a Server-Sent Event on /events. Standard library only; Windows only.
 Only one instance runs at a time: a second one finds the port taken and exits.
+With requirements.txt installed it also names new OBS clips (clip_naming.py).
 """
 
 import argparse
@@ -23,6 +24,8 @@ from ctypes import wintypes
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from clip_naming import start_clip_namer
 
 ROOT = Path(__file__).resolve().parent
 HOST = '127.0.0.1'
@@ -434,6 +437,7 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING,
                         format='%(asctime)s [%(threadName)s] %(message)s')
+    logging.getLogger('clips').setLevel(logging.INFO)
 
     # localhost, not 127.0.0.1: the Chrome profile keeps camera permission and
     # presets per origin, and the existing ones belong to http://localhost:8080.
@@ -453,6 +457,7 @@ def main():
     state = 'ON' if bridge.live else 'OFF'
     print(f'Serving {ROOT} at {url} (bound to {HOST}). Caps Lock toggles live mode (now {state}); Ctrl+C stops.',
           flush=True)
+    start_clip_namer()
     if args.chrome:
         launch_chrome(url)
     try:

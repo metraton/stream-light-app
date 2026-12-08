@@ -1,0 +1,273 @@
+"""Names new OBS clips after the rekordbox track heard in them; the rekordbox library is only ever read."""
+
+import logging
+import os
+import re
+import sys
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+log = logging.getLogger('clips')
+
+VIDEOS = Path.home() / 'Videos'
+REKORDBOX_DB = Path(os.environ.get('APPDATA', '')) / 'Pioneer' / 'rekordbox' / 'master.db'
+PLAY_LAG_SECONDS = 60
+RETRY_SECONDS = 15
+GIVE_UP_SECONDS = 300
+LOOKBACK = timedelta(hours=1)
+
+SPANISH_MONTHS = ('ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic')
+CLIP_NAME = re.compile(
+    r'(?P<prefix>[A-Za-z]+)[ _](?P<stamp>\d{4}-\d{2}-\d{2}[ _]\d{2}-\d{2}-\d{2})\.(?:mp4|mkv|mov|flv|ts)',
+    re.IGNORECASE)
+ORIGINAL_MIX = re.compile(r'\s*[(\[]original mix[)\]]\s*$', re.IGNORECASE)
+INVALID_IN_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+NAME_PART_LIMIT = 80
+
+HISTORY_QUERY = """
+    SELECT sh.created_at, c.Title, a.Name, c.Length
+    FROM djmdSongHistory sh
+    LEFT JOIN djmdContent c ON c.ID = sh.ContentID
+    LEFT JOIN djmdArtist a ON a.ID = c.ArtistID
+    WHERE sh.created_at >= ? AND sh.created_at <= ? AND COALESCE(sh.rb_local_deleted, 0) = 0
+    ORDER BY sh.created_at
+"""
+
+
+@dataclass(frozen=True)
+class ClipSource:
+    """A folder OBS saves clips into, the file name prefix of those clips and how many seconds each holds."""
+
+    folder: Path
+    prefix: str
+    seconds: int
+
+
+# Aitum Vertical's backtrack (install.ps1 -ReelDir, 90 s) and the main Replay
+# Buffer (RecRBPrefix in the OBS profile, RecRBTime 20 s, saved to RecFilePath).
+CLIP_SOURCES = (
+    ClipSource(VIDEOS / 'reel-raw', 'Backtrack', 90),
+    ClipSource(VIDEOS, 'Replay', 20),
+)
+
+
+@dataclass(frozen=True)
+class Play:
+    """One track rekordbox logged as played, logged_at in UTC and length in seconds (None when unknown)."""
+
+    artist: str
+    title: str
+    logged_at: datetime
+    length: int = None
+
+
+class HistoryUnavailable(Exception):
+    """The rekordbox history could not be read this time; the read is worth retrying."""
+
+
+def clip_saved_at(name, prefix, zone=None):
+    """Returns the save time a clip's file name carries, aware in zone (local time when None), or None for other files."""
+    match = CLIP_NAME.fullmatch(name)
+    if match is None or match['prefix'] != prefix:
+        return None
+    stamp = datetime.strptime(match['stamp'].replace(' ', '_'), '%Y-%m-%d_%H-%M-%S')
+    return stamp.replace(tzinfo=zone) if zone else stamp.astimezone()
+
+
+def overlapping_plays(window_start, window_end, plays, lag):
+    """Returns (play, seconds heard) for every play heard between two aware times, in play order."""
+    ordered = sorted(plays, key=lambda play: play.logged_at)
+    heard = []
+    for index, play in enumerate(ordered):
+        start = play.logged_at - lag
+        ends = [window_end]
+        if index + 1 < len(ordered):
+            ends.append(ordered[index + 1].logged_at - lag)
+        if play.length:
+            ends.append(start + timedelta(seconds=play.length))
+        seconds = (min(ends) - max(start, window_start)).total_seconds()
+        if seconds > 0:
+            heard.append((play, seconds))
+    return heard
+
+
+def main_play(heard):
+    """The play heard longest; the earlier one on a tie."""
+    return max(heard, key=lambda entry: entry[1])[0]
+
+
+def song_title(title):
+    """The title without a trailing "(Original Mix)"; any other mix name stays."""
+    return ORIGINAL_MIX.sub('', title).strip()
+
+
+def safe_part(text):
+    """Text usable inside a Windows file name: invalid characters become spaces, Unicode stays."""
+    cleaned = ' '.join(INVALID_IN_NAME.sub(' ', text).split())
+    return cleaned[:NAME_PART_LIMIT].rstrip(' .')
+
+
+def spanish_day(moment):
+    return f'{moment.day:02d}{SPANISH_MONTHS[moment.month - 1]}'
+
+
+def reel_stem(saved_at, play):
+    """reel-<DDmmm>-<HH-MM>-<Song>-<Artist>, the clip's local save time and its main track."""
+    song = safe_part(song_title(play.title)) or 'sin titulo'
+    artist = safe_part(play.artist) or 'sin artista'
+    return f'reel-{spanish_day(saved_at)}-{saved_at:%H-%M}-{song}-{artist}'
+
+
+def credits(plays):
+    """One "Artist – Title" line per play, full titles, ready to paste as credits."""
+    return ''.join(f'{play.artist} – {play.title}\n' for play in plays)
+
+
+def free_stem(folder, stem, suffix):
+    """The first of stem, stem-2, stem-3... whose clip and .txt sidecar names are both free in folder."""
+    candidate, number = stem, 1
+    while (folder / f'{candidate}{suffix}').exists() or (folder / f'{candidate}.txt').exists():
+        number += 1
+        candidate = f'{stem}-{number}'
+    return candidate
+
+
+def to_db_time(moment):
+    return moment.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def from_db_time(text):
+    """Parses djmdSongHistory.created_at ("2026-12-08 02:29:11.535 +00:00") as an aware time."""
+    moment = datetime.fromisoformat(re.sub(r' (?=[+-]\d\d:\d\d$)', '', text))
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def rekordbox_reader(db_path=REKORDBOX_DB):
+    """Returns read_plays(since, until) over the rekordbox library; raises ImportError without pyrekordbox."""
+    from pyrekordbox.masterdb.database import BLOB
+    from pyrekordbox.utils import deobfuscate
+    from sqlcipher3 import dbapi2 as sqlcipher
+
+    key = deobfuscate(BLOB)
+    uri = Path(db_path).as_uri() + '?mode=ro'
+
+    def read_plays(since, until):
+        try:
+            connection = sqlcipher.connect(uri, uri=True)
+            try:
+                connection.execute(f"PRAGMA key = '{key}'")
+                rows = connection.execute(HISTORY_QUERY, (to_db_time(since), to_db_time(until))).fetchall()
+            finally:
+                connection.close()
+        except sqlcipher.Error as error:
+            raise HistoryUnavailable(str(error)) from error
+        return [Play(artist or '', title or '', from_db_time(created_at), length)
+                for created_at, title, artist, length in rows]
+
+    return read_plays
+
+
+@dataclass
+class PendingClip:
+    source: ClipSource
+    saved_at: datetime
+    first_seen: datetime
+    size: int = -1
+    warned: bool = False
+
+
+class ClipNamer:
+    """Renames each clip saved after it starts, once its size holds still and rekordbox has logged its window."""
+
+    def __init__(self, sources, read_plays, lag=PLAY_LAG_SECONDS, give_up=GIVE_UP_SECONDS, zone=None):
+        self._sources = sources
+        self._read_plays = read_plays
+        self._lag = timedelta(seconds=lag)
+        self._give_up = timedelta(seconds=give_up)
+        self._zone = zone
+        self._seen = {path for path, _, _ in self._clips()}
+        self._pending = {}
+
+    def run_forever(self, stop):
+        while not stop.wait(RETRY_SECONDS):
+            try:
+                self.poll(datetime.now(timezone.utc))
+            except Exception:
+                log.exception('clip naming poll failed; trying again in %d s', RETRY_SECONDS)
+
+    def poll(self, now):
+        """Picks up new clips and names every pending one whose tracks are known by now."""
+        for path, source, saved_at in self._clips():
+            if path not in self._seen:
+                self._seen.add(path)
+                self._pending[path] = PendingClip(source, saved_at, first_seen=now)
+                log.info('new clip %s; naming it once rekordbox has logged its tracks', path.name)
+        for path, clip in list(self._pending.items()):
+            if self._try(path, clip, now):
+                del self._pending[path]
+
+    def _clips(self):
+        for source in self._sources:
+            try:
+                entries = sorted(source.folder.iterdir())
+            except OSError:
+                continue
+            for path in entries:
+                saved_at = clip_saved_at(path.name, source.prefix, self._zone)
+                if saved_at is not None and path.is_file():
+                    yield path, source, saved_at
+
+    def _try(self, path, clip, now):
+        """Names one clip if it can; True once the clip needs no more polls."""
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            log.info('%s is gone; not naming it', path.name)
+            return True
+        still, clip.size = size == clip.size, size
+        gave_up = now >= clip.first_seen + self._give_up
+        if not gave_up and (not still or now < clip.saved_at + self._lag):
+            return False
+        window_start = clip.saved_at - timedelta(seconds=clip.source.seconds)
+        try:
+            plays = self._read_plays(window_start - LOOKBACK, now)
+        except HistoryUnavailable as error:
+            if not clip.warned:
+                log.warning('rekordbox history unreadable for %s (%s); retrying', path.name, error)
+                clip.warned = True
+            plays = []
+        heard = overlapping_plays(window_start, clip.saved_at, plays, self._lag)
+        if heard:
+            return self._rename(path, clip, heard) or gave_up
+        if gave_up:
+            log.warning('no rekordbox track found for %s; name left unchanged', path.name)
+        return gave_up
+
+    def _rename(self, path, clip, heard):
+        stem = free_stem(path.parent, reel_stem(clip.saved_at, main_play(heard)), path.suffix)
+        target = path.with_name(stem + path.suffix)
+        try:
+            path.rename(target)
+        except OSError as error:
+            log.info('%s still in use (%s); retrying', path.name, error)
+            return False
+        sidecar = path.with_name(stem + '.txt')
+        sidecar.write_text(credits([play for play, _ in heard]), encoding='utf-8')
+        log.info('%s -> %s (+ %s)', path.name, target.name, sidecar.name)
+        return True
+
+
+def start_clip_namer(sources=CLIP_SOURCES, db_path=REKORDBOX_DB):
+    """Starts naming clips on a daemon thread and returns its stop Event; without pyrekordbox prints one line, None."""
+    try:
+        read_plays = rekordbox_reader(db_path)
+    except ImportError as error:
+        print(f'Clip naming off: {error.name or error} is not installed '
+              f'(python -m pip install -r requirements.txt).', file=sys.stderr, flush=True)
+        return None
+    namer = ClipNamer(sources, read_plays)
+    stop = threading.Event()
+    threading.Thread(target=namer.run_forever, args=(stop,), name='clip-namer', daemon=True).start()
+    return stop

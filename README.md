@@ -30,6 +30,7 @@ page connects to /events
 ## Requirements
 
 - Windows 10 (1607 or later) or 11, with Windows Python 3.8+ on `PATH` (not WSL Python: the hook is a Windows API). No packages to install: the hook uses `ctypes` from the standard library.
+- Only for naming OBS clips after the track playing (see "Clip names" below): Python 3.11+ and `pyrekordbox` with its SQLCipher reader, installed once with `python -m pip install -r <repo>\requirements.txt`. Without them `serve.py` prints `Clip naming off: pyrekordbox is not installed (...)` and everything else works.
 - No admin rights. One Windows limit applies: a low-level hook does not receive keys typed into a window running as administrator. If OBS runs elevated, keys typed while OBS is focused are not intercepted; run OBS unelevated or keep another window focused.
 - OBS Studio 32 (measured on 32.2.2) with the Aitum Vertical plugin installed. The Browser Source needs OBS launched with `--enable-media-stream`, as in "Start streaming".
 - Google Chrome, only for the `--chrome` option (the Chrome window route).
@@ -143,6 +144,26 @@ Pattern variants (`js/color-sequencer.js` `PATTERN_VARIANTS`): Carousel reversed
 
 The tuned values in code are the app's base, and presets sit on top of it. The base state and the six moods (Calm, Groove, Build, Tension, Peak, Mystic: colors, pattern, movement, glow and the three golpes, plus easings where set; the base state also holds the 120 BPM the page starts at) are defined once, in `js/mood-map.js`; layout, colors, glow look, filters, effects and text look in `CONFIG` in `js/config.js`; each effect's easing, and the `stepsPerGolpe` of the few that play more than one step per golpe, in `js/effects.js` and `js/glow-sequences.js`. `DEFAULTS` is a copy of `CONFIG` taken at load, so startup, Reset to Defaults and the Original color set all give the same values; the only exception is the layout, where a default saved from the Layout section wins until it is cleared. A preset's tweaks for an effect that no longer exists (the removed congelado and desfase) are dropped on load, and so are the per-effect and per-pattern rates presets saved before the golpes. `tests/test_defaults.mjs` pins these values.
 
+### Clip names
+
+While `serve.py` runs, a background thread names every new OBS clip after the rekordbox track heard in it, so a reel is ready to credit. It watches two folders, set in `CLIP_SOURCES` in `clip_naming.py`: the Aitum backtrack (`%USERPROFILE%\Videos\reel-raw\Backtrack_<date>_<time>.mp4`, the 90 s before the save) and the main Replay Buffer (`%USERPROFILE%\Videos\Replay_<date>_<time>.mp4`, the 20 s before). Clips already there when it starts are left alone.
+
+```
+clip saved, its name = local save time T, it holds [T - 90 s, T]
+  -> poll every 15 s until the file size holds still and T + 60 s has passed
+  -> read rekordbox's play history (djmdSongHistory in master.db) through a read-only connection
+  -> each track plays from its history time - 60 s until the next track starts or its length ends
+  -> rename to reel-<DDmmm>-<HH-MM>-<Song>-<Artist>.mp4, the track heard longest in the clip
+     + reel-....txt beside it: one "Artist – Title" line per track heard, in play order
+  no track after 5 minutes (rekordbox closed, no history) -> the name stays, and the log says so
+```
+
+- Example: `Backtrack_2026-12-07_23-37-45.mp4` becomes `reel-07dic-23-37-Confuso-Oruam Zior.mp4`, and its `.txt` lists Oruam Zior – Confuso and the track mixed in after it.
+- The date is the day and the Spanish short month (`ene` to `dic`), the time is the clip's save time. The song drops only a trailing `(Original Mix)`; other mix names stay. The `.txt` keeps full titles.
+- Characters Windows forbids in file names (`< > : " / \ | ? *`) become spaces; accents and other Unicode stay. A name already taken gets `-2`, `-3`.
+- rekordbox logs a track about a minute after it starts playing, which is why a clip waits 60 s; `PLAY_LAG_SECONDS` at the top of `clip_naming.py` is the one place to change it. Each attempt opens `%APPDATA%\Pioneer\rekordbox\master.db` read-only for one query and closes it, at most every 15 s and only while a clip is waiting; nothing is ever written to the library.
+- Renames and give-ups are printed by `serve.py` as `[clip-namer]` log lines.
+
 Live state is shown only in the window title, never inside the page, because OBS Window Capture records the page content and not the title bar: `Stream Light — EN VIVO` while live, `Stream Light` when not, and `Stream Light — sin conexión` while the page has lost its connection to `serve.py`. The title is visible on the taskbar and in Alt+Tab.
 
 Ctrl and Alt combinations are never relayed, so Ctrl+Backspace and similar keep working in other programs while live.
@@ -159,7 +180,7 @@ The panel names a color by its hex, never by its slot: `slotWords` in `js/color-
 
 The panel's Colores section (`js/panel/color-controls.js`) puts the color sets first, as a two-column grid of cards with each set's five colors and its name (the active one outlined in the accent). Under them, "Colores del set" shows the five slot colors as one row of tiles laid out like keys `1`-`5`, each with its key, word and hex; clicking a tile opens the color picker for that slot. Last come the fields to save the current colors as a set and to copy or load a share code.
 
-Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimiento section, camera rotation and fallback, OBS installer and secrets) and `python -m unittest discover -s tests -v` (the file server, the bridge and the Caps Lock logic, without installing the hook).
+Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimiento section, camera rotation and fallback, OBS installer and secrets) and `python -m unittest discover -s tests -v` (the file server, the bridge and the Caps Lock logic, without installing the hook; clip windows, track spans, names, collisions and the clip namer with a fake history, without rekordbox).
 
 ### Set up OBS on a new machine
 
@@ -229,6 +250,8 @@ No secret lives in the repo: `obs/profile/stream-light/service.example.json` has
 index.html          page shell and the no-camera notice
 panel.css           control panel styles: spacing, type, color and size tokens, then the button, slider and field components
 serve.py            file server + keyboard hook (Caps Lock live mode) + /events and /bound bridge, one process
+clip_naming.py      the clip namer serve.py starts: clip folders, play-history read, track spans, names and sidecars
+requirements.txt    pyrekordbox, needed only for clip naming
 js/main.js          entry point: one page at a time (Web Lock), then starts the app with no click
 js/camera-rotation.js camera rotation rules for key 0 and the Cámaras section: order, on/off, unplugged cameras, saved order
 js/app.js           StreamLightApp: wires engines, panel, shortcuts and the live bridge
@@ -245,6 +268,7 @@ monitor/            OBS custom dock: stream health of the main and Aitum outputs
 obs/                OBS profiles (common + per-GPU encoder variants), scene collection, Aitum Vertical template, install.ps1 and its merge rules ObsMerge.psm1, with keys and tokens removed
 js/*.js             rendering engines: columns, effects, glow, color sequencer, camera
 tests/test_serve.py    tests for the file server, the bridge and the Caps Lock live-mode logic
+tests/test_clip_naming.py tests for clip windows, track spans, the reel name, collisions and the namer on a fake history
 tests/test_patterns.mjs tests for the color patterns, the key grid and JS syntax
 tests/test_tempo.mjs tests for the downbeat on a color press, the shared beat grid, mood BPM and the BPM keys and bounds
 tests/test_golpe.mjs tests for the per-layer golpes: each layer at its own, moods and Escape, what one golpe plays per effect, old rates ignored, the panel rows
