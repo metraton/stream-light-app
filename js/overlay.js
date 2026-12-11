@@ -5,9 +5,13 @@
 import { CONFIG } from './config.js';
 import {
     TEXT_FONT_FAMILY, TEXT_FONT_WEIGHT, WHITE, fadeAlpha, fadeDuration, flickerLevel, pulseGlow, textColor, textCenterY,
+    wordSpacingPx,
 } from './overlay-text.js';
 
+// Neón glows from the letters' solid silhouette with the silhouette knocked out, so
+// the halo stays outside them; a stronger glow on the outline fills the hollow.
 const GLOW = { distance: 18, outerStrength: 2.5, quality: 0.3 };
+const NEON_GLOW = { distance: 30, outerStrength: 4, quality: 0.3, knockout: true };
 // Line and gap of the double outline, as fractions of the font size.
 const LINE_FACTOR = 0.022;
 const GAP_FACTOR = 0.04;
@@ -32,9 +36,7 @@ export async function loadOverlayFont() {
     return document.fonts.load(fontSpec(100)).catch(() => []);
 }
 
-/** A white canvas of `phrase` as hollow letters outlined by two thin lines: a
- *  wide stroke, then a narrower one erased from its middle; nothing is filled. */
-function drawDoubleOutline(phrase, size) {
+function phraseCanvas(phrase, size, wordSpacing) {
     const line = Math.max(2, Math.round(size * LINE_FACTOR));
     const gap = Math.max(3, Math.round(size * GAP_FACTOR));
     const outer = 2 * line + gap;
@@ -43,6 +45,7 @@ function drawDoubleOutline(phrase, size) {
     const setFont = () => {
         ctx.font = fontSpec(size);
         ctx.letterSpacing = `${Math.round(size * LETTER_SPACING_FACTOR)}px`;
+        ctx.wordSpacing = `${wordSpacingPx(size, wordSpacing)}px`;
     };
     setFont();
     const pad = Math.ceil(outer + size * 0.1);
@@ -54,8 +57,14 @@ function drawDoubleOutline(phrase, size) {
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#fff';
-    const x = canvas.width / 2;
-    const y = canvas.height / 2;
+    ctx.fillStyle = '#fff';
+    return { canvas, ctx, x: canvas.width / 2, y: canvas.height / 2, outer, gap };
+}
+
+/** A white canvas of `phrase` as hollow letters outlined by two thin lines: a wide
+ *  stroke, then a narrower one erased from its middle; nothing is filled. */
+export function drawDoubleOutline(phrase, size, wordSpacing) {
+    const { canvas, ctx, x, y, outer, gap } = phraseCanvas(phrase, size, wordSpacing);
     ctx.lineWidth = outer;
     ctx.strokeText(phrase, x, y);
     ctx.globalCompositeOperation = 'destination-out';
@@ -64,12 +73,29 @@ function drawDoubleOutline(phrase, size) {
     return canvas;
 }
 
+/** The solid shape the double outline covers, on a canvas of the same size. */
+function drawSilhouette(phrase, size, wordSpacing) {
+    const { canvas, ctx, x, y, outer } = phraseCanvas(phrase, size, wordSpacing);
+    ctx.fillText(phrase, x, y);
+    ctx.lineWidth = outer;
+    ctx.strokeText(phrase, x, y);
+    return canvas;
+}
+
+function replaceTexture(sprite, canvas) {
+    const old = sprite.texture;
+    sprite.texture = PIXI.Texture.from(canvas);
+    if (old !== PIXI.Texture.EMPTY) old.destroy(true);
+}
+
 export class Overlay {
     constructor(pixiApp) {
         this.pixiApp = pixiApp;
         this.container = null;
         this.sprite = null;
+        this.halo = null;
         this.glow = null;
+        this.neonGlow = null;
         this.visible = false;
         this.alpha = 0;
         this.fade = { from: 0, to: 0, start: 0 };
@@ -78,11 +104,15 @@ export class Overlay {
 
     create() {
         this.container = new PIXI.Container();
+        this.halo = new PIXI.Sprite();
+        this.halo.anchor.set(0.5);
+        this.neonGlow = new PIXI.filters.GlowFilter({ ...NEON_GLOW, color: WHITE });
+        this.halo.filters = [this.neonGlow];
         this.sprite = new PIXI.Sprite();
         this.sprite.anchor.set(0.5);
         this.glow = new PIXI.filters.GlowFilter({ ...GLOW, color: WHITE });
         this.sprite.filters = [this.glow];
-        this.container.addChild(this.sprite);
+        this.container.addChild(this.halo, this.sprite);
         this.container.visible = false;
         this.pixiApp.stage.addChild(this.container);
         this.refresh();
@@ -90,15 +120,16 @@ export class Overlay {
 
     /** Redraw the phrase and its position from CONFIG.text; color and beat behavior follow every frame. */
     refresh() {
-        const { phrase, size, position } = CONFIG.text;
+        const { phrase, size, wordSpacing, position } = CONFIG.text;
         const { width, height } = this.pixiApp.screen;
-        const canvas = drawDoubleOutline(phrase, size);
-        const old = this.sprite.texture;
-        this.sprite.texture = PIXI.Texture.from(canvas);
-        if (old !== PIXI.Texture.EMPTY) old.destroy(true);
+        const canvas = drawDoubleOutline(phrase, size, wordSpacing);
+        replaceTexture(this.sprite, canvas);
+        replaceTexture(this.halo, drawSilhouette(phrase, size, wordSpacing));
         const fit = Math.min(1, (width * MAX_WIDTH_SHARE) / canvas.width);
-        this.sprite.scale.set(fit);
-        this.sprite.position.set(width / 2, textCenterY(position, height));
+        for (const sprite of [this.halo, this.sprite]) {
+            sprite.scale.set(fit);
+            sprite.position.set(width / 2, textCenterY(position, height));
+        }
     }
 
     /** Fade the text in or out from wherever the current fade has reached. */
@@ -111,21 +142,24 @@ export class Overlay {
         this.setVisible(!this.visible, now);
     }
 
-    /** Advance the fade, color and beat behavior; `beat` is the clock's continuous beat position. */
-    tick(now, beat, selectedColors) {
+    /** Advance the fade, color, halo and beat behavior; `beat` is the clock's continuous beat position. */
+    tick(now, beat) {
         const { from, to, start } = this.fade;
         this.alpha = fadeAlpha(from, to, now - start, fadeDuration(from, to));
         this.container.visible = this.alpha > 0;
         if (!this.container.visible) return;
         const settings = CONFIG.text;
-        const color = textColor(settings, selectedColors, CONFIG.colors, CONFIG.colorOrder);
+        const color = textColor(settings);
         const flicker = settings.beat === 'flicker' ? flickerLevel(this.flickerSeed, now) : 1;
         const pulse = settings.beat === 'pulse' ? pulseGlow(beat) : 1;
         this.sprite.tint = color;
         this.sprite.alpha = flicker;
         this.glow.color = color;
         this.glow.outerStrength = GLOW.outerStrength * pulse * flicker;
-        this.container.alpha = this.alpha;
+        this.halo.visible = settings.neon;
+        this.neonGlow.color = color;
+        this.neonGlow.outerStrength = NEON_GLOW.outerStrength * pulse * flicker;
+        this.container.alpha = this.alpha * (settings.opacity / 100);
     }
 
     /** Put the overlay back above the screen layer (call after a column rebuild). */

@@ -736,6 +736,6 @@ export class StreamLightApp {
             this.columnManager.applyGlowIntensities(glowData.intensity);
         }
 
-        this.overlay.tick(now, beat, this.sequencer.selectedColors);
+        this.overlay.tick(now, beat);
     }
 }

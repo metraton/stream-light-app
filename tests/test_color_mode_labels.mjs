@@ -1,5 +1,5 @@
-// Every color-mode option list names its column-color choice "Color de columna"
-// and starts on it, and shares one label per meaning across Glow, Texto and effects.
+// Every color-mode option list with a column-color choice names it "Color de columna"
+// and starts on it, and all of them, Texto included, share one label per meaning.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EFFECTS } from '../js/effects-registry.js';
@@ -24,12 +24,13 @@ const effectLists = [...EFFECTS, ...SCREEN_EFFECTS].flatMap(effect => effect.par
 const lists = [
     ...effectLists,
     { name: 'glow', options: GLOW_COLOR_MODES, defaultValue: CONFIG.glow.colorMode },
-    { name: 'text', options: TEXT_COLOR_MODES, defaultValue: defaultTextSettings().colorMode },
 ];
+const textList = { name: 'text', options: TEXT_COLOR_MODES, defaultValue: defaultTextSettings().colorMode };
 
-test('the color-mode lists cover Glow, Texto and the four effects with a column choice', () => {
+test('the column-color lists cover Glow and the four effects with a column choice; Texto has none', () => {
     assert.deepEqual(lists.map(list => list.name).sort(),
-        ['ascii.color', 'glow', 'halftone.tone', 'neon.color', 'text', 'xray.tint']);
+        ['ascii.color', 'glow', 'halftone.tone', 'neon.color', 'xray.tint']);
+    assert.equal(textList.options.some(option => COLUMN_VALUES.includes(option.value)), false);
 });
 
 test('every color-mode list labels its column option "Color de columna" and defaults to it', () => {
@@ -41,7 +42,7 @@ test('every color-mode list labels its column option "Color de columna" and defa
 });
 
 test('the same meaning carries the same label in every list', () => {
-    for (const { name, options } of lists) {
+    for (const { name, options } of [...lists, textList]) {
         for (const option of options) {
             const expected = LABEL_BY_VALUE[option.value];
             if (expected) assert.equal(option.label, expected, `${name} ${option.value}`);
@@ -49,8 +50,9 @@ test('the same meaning carries the same label in every list', () => {
     }
 });
 
-test('the factory defaults start on the column color and old text modes still load', () => {
+test('the glow starts on the column color; the text starts on Amarillo and its old modes still load', () => {
     assert.equal(DEFAULTS.glow.colorMode, 'column');
-    assert.equal(restoreTextSettings({ colorMode: 'neon' }).colorMode, 'neon');
-    assert.equal(restoreTextSettings({}).colorMode, 'column');
+    assert.equal(restoreTextSettings({}).colorMode, 'yellow');
+    assert.equal(restoreTextSettings({ colorMode: 'neon' }).colorMode, 'yellow');
+    assert.equal(restoreTextSettings({ colorMode: 'column' }).colorMode, 'yellow');
 });

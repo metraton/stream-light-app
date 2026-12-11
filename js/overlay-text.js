@@ -9,17 +9,22 @@ export const TEXT_FONT_WEIGHT = 600;
 
 export const MAX_PHRASE_LENGTH = 40;
 export const PHRASES_KEY = 'streamlight-text-phrases';
-/** Append-only: SEEDED_KEY counts how many of these a stored list has already been offered. */
-export const SEED_PHRASES = ['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT'];
-export const SEEDED_KEY = 'streamlight-text-phrases-seeded';
-const SEEDS_BEFORE_MARKER = 2;
+export const SEED_PHRASES = ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT'];
+export const DEFAULT_PHRASE = SEED_PHRASES[0];
+/** Set once a stored list has been moved to lead with DEFAULT_PHRASE, so a later deletion holds. */
+export const PHRASES_VERSION_KEY = 'streamlight-text-phrases-version';
+const PHRASES_VERSION = 1;
 
-export const NEON_COLOR = 0xE4FFA0;
+export const YELLOW = 0xE4FFA0;
 export const WHITE = 0xFFFFFF;
-export const TEXT_COLOR_MODES = ['neon', 'column', 'white', 'custom'];
+export const TEXT_COLOR_MODES = ['yellow', 'white', 'custom'];
 export const TEXT_POSITIONS = ['center', 'top', 'bottom'];
 export const TEXT_BEAT_MODES = ['fixed', 'pulse', 'flicker'];
 export const TEXT_SIZE = { min: 80, max: 260, default: 160 };
+/** Extra width of each space, in percent of the font size; 0 is the font's own space. */
+export const TEXT_WORD_SPACING = { min: 0, max: 100, default: 0 };
+/** Opacity of the letters and their glow, in percent. */
+export const TEXT_OPACITY = { min: 0, max: 100, default: 100 };
 
 const clampTo = (value, { min, max }) => Math.min(max, Math.max(min, value));
 
@@ -30,28 +35,35 @@ const PULSE_BOOST = 2;
 /** Factory text settings; visibility is not a setting, so presets never switch the text on. */
 export function defaultTextSettings() {
     return {
-        phrase: SEED_PHRASES[0],
-        colorMode: 'column',
+        phrase: DEFAULT_PHRASE,
+        colorMode: 'yellow',
         customColor: WHITE,
+        neon: false,
         size: TEXT_SIZE.default,
+        wordSpacing: TEXT_WORD_SPACING.default,
+        opacity: TEXT_OPACITY.default,
         position: 'center',
         beat: 'fixed',
     };
 }
 
 /** Stored settings (a preset, possibly from before the text existed) as valid
- *  settings: each missing or invalid field takes its default, a size outside its
- *  slider range is clamped to it, and the old band fields are dropped. */
+ *  settings: missing or invalid fields take their default, slider values are clamped to their
+ *  range, band fields are dropped, and 'column' and 'neon' load as Amarillo, 'neon' with Neón on. */
 export function restoreTextSettings(saved) {
     const settings = defaultTextSettings();
     if (!saved || typeof saved !== 'object') return settings;
     const phrase = normalizePhrase(saved.phrase);
     if (phrase) settings.phrase = phrase;
     if (TEXT_COLOR_MODES.includes(saved.colorMode)) settings.colorMode = saved.colorMode;
+    if (saved.colorMode === 'neon') settings.neon = true;
+    if (typeof saved.neon === 'boolean') settings.neon = saved.neon;
     if (Number.isInteger(saved.customColor) && saved.customColor >= 0 && saved.customColor <= WHITE) {
         settings.customColor = saved.customColor;
     }
     if (Number.isFinite(saved.size)) settings.size = clampTo(saved.size, TEXT_SIZE);
+    if (Number.isFinite(saved.wordSpacing)) settings.wordSpacing = clampTo(saved.wordSpacing, TEXT_WORD_SPACING);
+    if (Number.isFinite(saved.opacity)) settings.opacity = clampTo(saved.opacity, TEXT_OPACITY);
     if (TEXT_POSITIONS.includes(saved.position)) settings.position = saved.position;
     if (TEXT_BEAT_MODES.includes(saved.beat)) settings.beat = saved.beat;
     return settings;
@@ -59,11 +71,12 @@ export function restoreTextSettings(saved) {
 
 // --- Saved phrases ---
 
-/** `text` trimmed with inner whitespace collapsed, or null when it is not a
- *  string, is empty, or is longer than MAX_PHRASE_LENGTH. */
+/** `text` trimmed, each inner whitespace character kept as one space so repeated
+ *  spaces stay as typed, or null when it is not a string, is empty, or is longer
+ *  than MAX_PHRASE_LENGTH. */
 export function normalizePhrase(text) {
     if (typeof text !== 'string') return null;
-    const phrase = text.trim().replace(/\s+/g, ' ');
+    const phrase = text.trim().replace(/\s/g, ' ');
     if (phrase.length === 0 || phrase.length > MAX_PHRASE_LENGTH) return null;
     return phrase;
 }
@@ -94,18 +107,17 @@ function readStoredPhrases(storage) {
     }
 }
 
-/** The saved phrases; the seeds when nothing was ever saved. A stored empty list stays
- *  empty, and a stored list gains each seed added since it last loaded, once, so a
- *  deleted seed never comes back. */
+/** The saved phrases; the seeds when nothing was ever saved. A list stored before
+ *  PHRASES_VERSION is moved, once, to lead with DEFAULT_PHRASE (added when missing,
+ *  never duplicated); after that the list loads as saved, so a deletion holds. */
 export function loadPhrases(storage = localStorage) {
-    const marker = Number(storage.getItem(SEEDED_KEY));
-    const offered = Number.isInteger(marker) && marker > 0 ? marker : SEEDS_BEFORE_MARKER;
-    storage.setItem(SEEDED_KEY, String(SEED_PHRASES.length));
+    const migrated = Number(storage.getItem(PHRASES_VERSION_KEY)) >= PHRASES_VERSION;
+    storage.setItem(PHRASES_VERSION_KEY, String(PHRASES_VERSION));
     const stored = readStoredPhrases(storage);
     if (stored === null) return [...SEED_PHRASES];
-    const newSeeds = SEED_PHRASES.slice(offered);
-    const phrases = newSeeds.reduce(addPhrase, stored.reduce(addPhrase, []));
-    if (newSeeds.length > 0) savePhrases(phrases, storage);
+    if (migrated) return stored.reduce(addPhrase, []);
+    const phrases = stored.reduce(addPhrase, [DEFAULT_PHRASE]);
+    savePhrases(phrases, storage);
     return phrases;
 }
 
@@ -115,21 +127,21 @@ export function savePhrases(phrases, storage = localStorage) {
 
 // --- Look ---
 
-/** The text color for `settings`: Color de columna is the first selected color (Empty
- *  skipped), white while none is selected. */
-export function textColor(settings, selectedColors, colors, colorOrder) {
+/** The text color for `settings`; the neon halo, when on, takes the same color. */
+export function textColor(settings) {
     switch (settings.colorMode) {
         case 'white': return WHITE;
         case 'custom': return settings.customColor;
-        case 'column': {
-            const first = selectedColors.find(idx => idx >= 0);
-            return colors[colorOrder[first]] ?? WHITE;
-        }
-        default: return NEON_COLOR;
+        default: return YELLOW;
     }
 }
 
-const POSITION_FRACTION = { center: 0.5, top: 0.2, bottom: 0.8 };
+/** Pixels added to each space for `size` and `wordSpacing` (percent of the size). */
+export function wordSpacingPx(size, wordSpacing) {
+    return Math.round((size * wordSpacing) / 100);
+}
+
+const POSITION_FRACTION ={ center: 0.5, top: 0.2, bottom: 0.8 };
 
 /** Vertical center of the text on a stage `height` pixels tall. */
 export function textCenterY(position, height) {

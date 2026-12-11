@@ -419,7 +419,7 @@
 /* Saved phrases: the phrase and its delete button travel together */
 .chip-flow { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .phrase-chip { display: inline-flex; }
-.phrase-chip > button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.phrase-chip > button:first-child { border-radius: var(--radius) 0 0 var(--radius); white-space: pre; }
 .phrase-chip > button:last-child { border-left: none; border-radius: 0 var(--radius) var(--radius) 0; color: var(--c-muted); }
 
 /* Rotate / FPS cycle buttons */

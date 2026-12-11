@@ -4,14 +4,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    MAX_PHRASE_LENGTH, PHRASES_KEY, SEED_PHRASES, FADE_MS, TEXT_SIZE,
+    MAX_PHRASE_LENGTH, PHRASES_KEY, PHRASES_VERSION_KEY, SEED_PHRASES, FADE_MS, TEXT_SIZE, TEXT_WORD_SPACING, TEXT_OPACITY,
     normalizePhrase, addPhrase, removePhrase, loadPhrases, savePhrases,
     defaultTextSettings, restoreTextSettings, fadeDuration, fadeAlpha,
-    flickerEvents, flickerLevel, pulseGlow,
+    flickerEvents, flickerLevel, pulseGlow, wordSpacingPx, textColor, TEXT_COLOR_MODES,
 } from '../js/overlay-text.js';
 import { resolveShortcut } from '../js/shortcuts.js';
 import { installFakeDom } from './helpers/fake-dom.mjs';
-import { createTextControls } from '../js/panel/text-controls.js';
+import { createTextControls, COLOR_MODES as TEXT_PANEL_COLOR_MODES } from '../js/panel/text-controls.js';
+import { Overlay, drawDoubleOutline } from '../js/overlay.js';
+import { CONFIG } from '../js/config.js';
 
 function memoryStorage(initial = {}) {
     const items = new Map(Object.entries(initial));
@@ -21,10 +23,34 @@ function memoryStorage(initial = {}) {
     };
 }
 
+// Runs `draw` against a canvas whose context records the strings stroked and
+// measures 50 px per character plus its wordSpacing per space, as a browser does.
+function withFakeCanvas(draw) {
+    const ctx = {
+        stroked: [],
+        wordSpacing: '0px',
+        measureText(text) {
+            const spaces = text.split(' ').length - 1;
+            return { width: text.length * 50 + spaces * parseFloat(this.wordSpacing) };
+        },
+        strokeText(text) { this.stroked.push(text); },
+    };
+    const previous = globalThis.document;
+    globalThis.document = { createElement: () => (ctx.canvas = { width: 0, height: 0, getContext: () => ctx }) };
+    try {
+        draw();
+    } finally {
+        globalThis.document = previous;
+    }
+    return ctx;
+}
+
 const key = (k, code, mods = {}) => ({ key: k, code, shiftKey: false, ctrlKey: false, altKey: false, ...mods });
 
-test('a phrase is trimmed, inner whitespace collapsed, and rejected when empty or too long', () => {
-    assert.equal(normalizePhrase('  FLASH   LIGHT \n'), 'FLASH LIGHT');
+test('a phrase is trimmed, inner spaces kept as typed, and rejected when empty or too long', () => {
+    assert.equal(normalizePhrase('  FLASH   LIGHT \n'), 'FLASH   LIGHT');
+    assert.equal(normalizePhrase('STREAM  LIGHT'), 'STREAM  LIGHT');
+    assert.equal(normalizePhrase('STREAM\t\nLIGHT'), 'STREAM  LIGHT');
     assert.equal(normalizePhrase('   '), null);
     assert.equal(normalizePhrase(42), null);
     assert.equal(normalizePhrase('x'.repeat(MAX_PHRASE_LENGTH)), 'x'.repeat(MAX_PHRASE_LENGTH));
@@ -32,8 +58,9 @@ test('a phrase is trimmed, inner whitespace collapsed, and rejected when empty o
 });
 
 test('adding skips invalid phrases and duplicates regardless of case; removing ignores case', () => {
-    let list = addPhrase([], ' NEON  NIGHTS ');
+    let list = addPhrase([], ' NEON NIGHTS ');
     assert.deepEqual(list, ['NEON NIGHTS']);
+    assert.deepEqual(addPhrase(list, 'NEON  NIGHTS'), ['NEON NIGHTS', 'NEON  NIGHTS'], 'a double space is a different phrase');
     assert.equal(addPhrase(list, 'neon nights'), list);
     assert.equal(addPhrase(list, ''), list);
     assert.equal(addPhrase(list, 'y'.repeat(MAX_PHRASE_LENGTH + 1)), list);
@@ -55,27 +82,130 @@ test('corrupt stored phrases fall back to the seeds; invalid and duplicate entri
         assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: text })), SEED_PHRASES, text);
     }
     const stored = JSON.stringify(['A', ' a ', '', 7, 'z'.repeat(MAX_PHRASE_LENGTH + 1), 'B']);
-    assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: stored })), ['A', 'B', 'STREAM LIGHT']);
+    assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: stored })), ['STREAM LIGHT', 'A', 'B']);
 });
 
-test('STREAM LIGHT is a seed beside FLASH LIGHT and CANDLE LIGHT', () => {
-    assert.deepEqual(SEED_PHRASES, ['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT']);
-    assert.equal(defaultTextSettings().phrase, 'FLASH LIGHT');
+test('STREAM LIGHT is the default phrase on a fresh start: first seed and the phrase shown', () => {
+    assert.deepEqual(SEED_PHRASES, ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT']);
+    assert.equal(defaultTextSettings().phrase, 'STREAM LIGHT');
+    assert.equal(restoreTextSettings(undefined).phrase, 'STREAM LIGHT');
+    assert.equal(loadPhrases(memoryStorage())[0], 'STREAM LIGHT');
 });
 
-test('a list saved before STREAM LIGHT gets it once, never twice, and not again after it is deleted', () => {
-    const storage = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['FLASH LIGHT', 'ENCORE']) });
-    assert.deepEqual(loadPhrases(storage), ['FLASH LIGHT', 'ENCORE', 'STREAM LIGHT'], 'added to the old list');
-    assert.deepEqual(loadPhrases(storage), ['FLASH LIGHT', 'ENCORE', 'STREAM LIGHT'], 'not duplicated on reload');
-    savePhrases(removePhrase(loadPhrases(storage), 'STREAM LIGHT'), storage);
-    assert.deepEqual(loadPhrases(storage), ['FLASH LIGHT', 'ENCORE'], 'a deletion holds');
+test('an existing list is moved to lead with STREAM LIGHT once, keeping its phrases and no duplicate', () => {
+    const lacking = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['FLASH LIGHT', 'ENCORE']) });
+    assert.deepEqual(loadPhrases(lacking), ['STREAM LIGHT', 'FLASH LIGHT', 'ENCORE'], 'added first to a list without it');
+    assert.deepEqual(loadPhrases(lacking), ['STREAM LIGHT', 'FLASH LIGHT', 'ENCORE'], 'not duplicated on reload');
 
-    const already = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['stream light', 'B']) });
-    assert.deepEqual(loadPhrases(already), ['stream light', 'B'], 'a list holding it in any case keeps one copy');
+    const holding = memoryStorage({
+        [PHRASES_KEY]: JSON.stringify(['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT']),
+        'streamlight-text-phrases-seeded': '3',
+    });
+    assert.deepEqual(loadPhrases(holding), ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT'], 'moved to the front, one copy');
+    assert.deepEqual(JSON.parse(holding.getItem(PHRASES_KEY)), ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT'], 'saved migrated');
+
+    const otherCase = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['B', 'stream light']) });
+    assert.deepEqual(loadPhrases(otherCase), ['STREAM LIGHT', 'B'], 'a copy in another case is not kept twice');
+
+    savePhrases(removePhrase(loadPhrases(lacking), 'STREAM LIGHT'), lacking);
+    assert.deepEqual(loadPhrases(lacking), ['FLASH LIGHT', 'ENCORE'], 'a deletion after the move holds');
+    assert.equal(lacking.getItem(PHRASES_VERSION_KEY), '1');
 
     const fresh = memoryStorage();
     savePhrases(removePhrase(loadPhrases(fresh), 'STREAM LIGHT'), fresh);
     assert.deepEqual(loadPhrases(fresh), ['FLASH LIGHT', 'CANDLE LIGHT'], 'a new user deleting it keeps it deleted');
+});
+
+test('a double space survives from the typed phrase to the saved list and the drawn canvas', () => {
+    const typed = 'STREAM  LIGHT';
+    const storage = memoryStorage();
+    savePhrases(addPhrase(loadPhrases(storage), typed), storage);
+    assert.ok(loadPhrases(storage).includes(typed), 'saved and reloaded as typed');
+    assert.equal(restoreTextSettings({ phrase: typed }).phrase, typed, 'a preset keeps it');
+
+    const ctx = withFakeCanvas(() => drawDoubleOutline(typed, 160, 0));
+    assert.deepEqual(ctx.stroked, [typed, typed], 'both outline strokes draw the two spaces');
+});
+
+test('word spacing defaults to the font own space, adds a share of the size to each space, and reaches the canvas', () => {
+    assert.equal(defaultTextSettings().wordSpacing, 0);
+    assert.equal(wordSpacingPx(160, 0), 0);
+    assert.equal(wordSpacingPx(160, 50), 80);
+    assert.equal(withFakeCanvas(() => drawDoubleOutline('A B', 160, 0)).wordSpacing, '0px');
+    const wide = withFakeCanvas(() => drawDoubleOutline('A B', 200, 50));
+    assert.equal(wide.wordSpacing, '100px');
+    assert.ok(wide.canvas.width > withFakeCanvas(() => drawDoubleOutline('A B', 200, 0)).canvas.width, 'the canvas widens');
+});
+
+function tickedOverlay(settings) {
+    const saved = { ...CONFIG.text };
+    try {
+        const overlay = new Overlay({ screen: { width: 1920, height: 1080 } });
+        overlay.container = { visible: false, alpha: 0 };
+        overlay.sprite = {};
+        overlay.halo = {};
+        overlay.glow = {};
+        overlay.neonGlow = {};
+        overlay.setVisible(true, 0);
+        Object.assign(CONFIG.text, { beat: 'fixed' }, settings);
+        overlay.tick(FADE_MS, 0);
+        return overlay;
+    } finally {
+        Object.assign(CONFIG.text, saved);
+    }
+}
+
+test('the text opacity scales the faded-in text and its glow; 100% is fully lit', () => {
+    assert.equal(defaultTextSettings().opacity, 100);
+    assert.equal(tickedOverlay({ opacity: 50 }).container.alpha, 0.5);
+    assert.equal(tickedOverlay({ opacity: 100 }).container.alpha, 1);
+});
+
+test('the text is Amarillo, Blanco or Personalizado, Amarillo by default, with no column color', () => {
+    assert.equal(defaultTextSettings().colorMode, 'yellow');
+    assert.equal(textColor({ colorMode: 'yellow' }), 0xE4FFA0);
+    assert.equal(textColor({ colorMode: 'white' }), 0xFFFFFF);
+    assert.equal(textColor({ colorMode: 'custom', customColor: 0x123456 }), 0x123456);
+    assert.deepEqual(TEXT_COLOR_MODES, ['yellow', 'white', 'custom']);
+    assert.deepEqual(TEXT_PANEL_COLOR_MODES.map(m => m.label), ['Amarillo', 'Blanco', 'Personalizado']);
+});
+
+test('Neón is an on/off halo in the text color, off by default, and combines with Parpadeo neón', () => {
+    assert.equal(defaultTextSettings().neon, false);
+    const plain = tickedOverlay({ colorMode: 'yellow', neon: false });
+    assert.equal(plain.halo.visible, false);
+    assert.equal(plain.glow.outerStrength, 2.5, 'the letters keep their soft glow');
+    const neon = tickedOverlay({ colorMode: 'custom', customColor: 0xFF00AA, neon: true });
+    assert.equal(neon.halo.visible, true);
+    assert.equal(neon.neonGlow.color, 0xFF00AA, 'the halo takes the text color');
+    assert.equal(neon.sprite.tint, 0xFF00AA);
+    assert.equal(neon.glow.outerStrength, 2.5);
+    const flicker = tickedOverlay({ colorMode: 'white', neon: true, beat: 'flicker' });
+    assert.equal(flicker.halo.visible, true);
+    assert.ok(flicker.neonGlow.outerStrength <= 4 && flicker.neonGlow.outerStrength >= 0);
+});
+
+test('old presets: Color de columna loads as Amarillo, Neón loads as Amarillo with the halo on', () => {
+    assert.deepEqual(
+        [restoreTextSettings({ colorMode: 'column' }).colorMode, restoreTextSettings({ colorMode: 'column' }).neon],
+        ['yellow', false]);
+    assert.deepEqual(
+        [restoreTextSettings({ colorMode: 'neon' }).colorMode, restoreTextSettings({ colorMode: 'neon' }).neon],
+        ['yellow', true]);
+    assert.equal(restoreTextSettings({ colorMode: 'white', neon: true }).neon, true);
+    assert.equal(restoreTextSettings({ colorMode: 'custom', neon: 'yes' }).neon, false);
+});
+
+test('word spacing and opacity load from presets; old presets without them load the defaults', () => {
+    const old = restoreTextSettings({ phrase: 'FLASH LIGHT', size: 200 });
+    assert.equal(old.wordSpacing, TEXT_WORD_SPACING.default);
+    assert.equal(old.opacity, TEXT_OPACITY.default);
+    const saved = restoreTextSettings({ wordSpacing: 40, opacity: 35 });
+    assert.equal(saved.wordSpacing, 40);
+    assert.equal(saved.opacity, 35);
+    assert.equal(restoreTextSettings({ wordSpacing: 500, opacity: -3 }).wordSpacing, TEXT_WORD_SPACING.max);
+    assert.equal(restoreTextSettings({ opacity: -3 }).opacity, TEXT_OPACITY.min);
+    assert.equal(restoreTextSettings({ wordSpacing: 'wide', opacity: null }).opacity, TEXT_OPACITY.default);
 });
 
 test('a preset without text settings loads the defaults; invalid fields fall back one by one', () => {
@@ -91,7 +221,8 @@ test('a preset without text settings loads the defaults; invalid fields fall bac
 });
 
 test('the text has no band: settings carry none, and stored band fields load and are dropped', () => {
-    assert.deepEqual(Object.keys(defaultTextSettings()).sort(), ['beat', 'colorMode', 'customColor', 'phrase', 'position', 'size']);
+    assert.deepEqual(Object.keys(defaultTextSettings()).sort(),
+        ['beat', 'colorMode', 'customColor', 'neon', 'opacity', 'phrase', 'position', 'size', 'wordSpacing']);
     assert.deepEqual(restoreTextSettings({ band: true, bandOpacity: 0.8, size: 200 }), { ...defaultTextSettings(), size: 200 });
 });
 
@@ -100,7 +231,7 @@ test('a stored size outside the narrowed slider range loads clamped, not reset',
     assert.equal(restoreTextSettings({ size: 60 }).size, TEXT_SIZE.min);
 });
 
-test('the Texto section has no Banda button and no opacity control, and lists STREAM LIGHT', () => {
+test('the Texto section has no Banda button, a Neón toggle, text-only spacing and opacity sliders, and lists STREAM LIGHT first', () => {
     const document = installFakeDom();
     globalThis.localStorage = memoryStorage();
     try {
@@ -109,11 +240,12 @@ test('the Texto section has no Banda button and no opacity control, and lists ST
         createTextControls(section, app);
         const words = section.findAll('btn-grid').flatMap(row => row.children.map(b => b.textContent));
         assert.equal(words.includes('Banda'), false);
+        assert.equal(words.includes('Neón'), true);
+        assert.equal(words.includes('Color de columna'), false);
         const sliderLabels = section.querySelectorAll('.slider-row').map(row => row.children[0].textContent);
-        assert.deepEqual(sliderLabels, ['Tamaño']);
-        assert.equal(section.textContent.toLowerCase().includes('opacidad'), false);
+        assert.deepEqual(sliderLabels, ['Tamaño', 'Espacio entre palabras', 'Opacidad']);
         const chips = section.querySelectorAll('.phrase-chip').map(chip => chip.children[0].textContent);
-        assert.deepEqual(chips, ['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT']);
+        assert.deepEqual(chips, ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT']);
     } finally {
         delete globalThis.localStorage;
     }

@@ -2,17 +2,16 @@
 // Edits CONFIG.text (saved in presets) and the saved-phrase list (its own
 // localStorage key, overlay-text.js PHRASES_KEY); visibility stays on the overlay.
 import { CONFIG, DEFAULTS } from '../config.js';
-import { COLUMN_COLOR_LABEL, WHITE_LABEL, CUSTOM_LABEL } from '../color-labels.js';
+import { WHITE_LABEL, CUSTOM_LABEL } from '../color-labels.js';
 import {
-    MAX_PHRASE_LENGTH, TEXT_SIZE, normalizePhrase, addPhrase, removePhrase, loadPhrases, savePhrases,
+    MAX_PHRASE_LENGTH, TEXT_SIZE, TEXT_WORD_SPACING, TEXT_OPACITY, normalizePhrase, addPhrase, removePhrase, loadPhrases, savePhrases,
 } from '../overlay-text.js';
 import { createSlider } from './slider.js';
 import { buttonRow } from './layer-controls.js';
 import { markChoice } from './effect-controls.js';
 
 export const COLOR_MODES = [
-    { value: 'column', label: COLUMN_COLOR_LABEL },
-    { value: 'neon',   label: 'Neón' },
+    { value: 'yellow', label: 'Amarillo' },
     { value: 'white',  label: WHITE_LABEL },
     { value: 'custom', label: CUSTOM_LABEL },
 ];
@@ -103,6 +102,11 @@ export function createTextControls(sectionEl, app) {
         text.customColor = parseInt(customColor.value.slice(1), 16);
     });
     colorBtns[0].parentElement.appendChild(customColor);
+    const [neonBtn] = buttonRow(sectionEl, ['Neón'], () => {
+        text.neon = !text.neon;
+        refresh();
+    });
+    neonBtn.title = 'Halo neón alrededor de las letras, en el color del texto';
 
     createSlider(sectionEl, {
         label: 'Tamaño', min: TEXT_SIZE.min, max: TEXT_SIZE.max, decimals: 0,
@@ -111,6 +115,19 @@ export function createTextControls(sectionEl, app) {
             text.size = v;
             redraw();
         },
+    });
+    createSlider(sectionEl, {
+        label: 'Espacio entre palabras', min: TEXT_WORD_SPACING.min, max: TEXT_WORD_SPACING.max, decimals: 0,
+        defaultValue: DEFAULTS.text.wordSpacing, value: text.wordSpacing,
+        onChange: v => {
+            text.wordSpacing = v;
+            redraw();
+        },
+    });
+    createSlider(sectionEl, {
+        label: 'Opacidad', min: TEXT_OPACITY.min, max: TEXT_OPACITY.max, decimals: 0,
+        defaultValue: DEFAULTS.text.opacity, value: text.opacity,
+        onChange: v => { text.opacity = v; },
     });
 
     const positionBtns = buttonRow(sectionEl, POSITIONS.map(p => p.label), i => {
@@ -128,6 +145,7 @@ export function createTextControls(sectionEl, app) {
         markChoice([showBtn], () => app.overlay.visible);
         markChoice(colorBtns, i => COLOR_MODES[i].value === text.colorMode);
         customColor.hidden = text.colorMode !== 'custom';
+        markChoice([neonBtn], () => text.neon);
         markChoice(positionBtns, i => POSITIONS[i].value === text.position);
         markChoice(beatBtns, i => BEAT_MODES[i].value === text.beat);
     }
