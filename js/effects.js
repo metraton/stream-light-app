@@ -15,7 +15,6 @@ export const EFFECTS = {
             BOTTOM: [14, 8, 0, 7, 14],
         },
         sequence: ['UP', 'PEAK', 'UP', 'MAIN', 'DOWN', 'BOTTOM', 'DOWN', 'MAIN'],
-        stepsPerGolpe: 8,
         axis: 'y',
         easing: 'linear',
     },
@@ -62,13 +61,13 @@ export const EFFECTS = {
     },
     shake: {
         label: 'Shake',
-        // A held tremor for the Tension mood: +/-2 px on both axes, gliding to
-        // a new position every golpe. More amplitude reads as frantic.
+        // A held tremor for the Tension mood: +/-6 px on both axes, gliding to
+        // a new position every golpe. At +/-2 px it did not show on stage.
         phases: {
-            S1: { x: [-2, 1, 0, -1, 2], y: [1, -2, 1, 2, -1] },
-            S2: { x: [1, -1, 0, 1, -1], y: [-2, 1, -1, -1, 2] },
-            S3: { x: [2, -2, 0, 2, -2], y: [-1, 2, -2, 1, -2] },
-            S4: { x: [-1, 2, 0, -2, 1], y: [2, -1, 2, -2, 1] },
+            S1: { x: [-6, 3, 0, -3, 6], y: [3, -6, 3, 6, -3] },
+            S2: { x: [3, -3, 0, 3, -3], y: [-6, 3, -3, -3, 6] },
+            S3: { x: [6, -6, 0, 6, -6], y: [-3, 6, -6, 3, -6] },
+            S4: { x: [-3, 6, 0, -6, 3], y: [6, -3, 6, -6, 3] },
         },
         sequence: ['S1', 'S2', 'S3', 'S4', 'S2', 'S1', 'S4', 'S3'],
         axis: 'xy',
@@ -76,12 +75,11 @@ export const EFFECTS = {
     },
     zoomPulse: {
         label: 'Golpe de zoom',
-        // Each step opens at the full punch, a 4% scale about the column's
-        // center, and the step's easing carries it to rest. With one phase only
-        // the first curve of Destello is ever used: expDecay drops ~95% in the
-        // first third.
-        phases: { PUNCH: 0.04 },
-        sequence: ['PUNCH'],
+        // Built like the Pulse glow: one golpe is a punch, a 4% scale about the
+        // column's center, then a rest, so every easing (Corte too) shows it.
+        phases: { PUNCH: 0.04, REST: 0 },
+        sequence: ['PUNCH', 'REST'],
+        stepsPerGolpe: 2,
         axis: 'scale',
         easing: ['expDecay', 'step'],
     },

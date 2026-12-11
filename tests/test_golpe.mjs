@@ -167,7 +167,7 @@ test('no pattern or effect carries a rate of its own, and moods carry golpes, no
     }
 });
 
-test('1 golpe is one flash for pulse and strobe, one full cycle for breathe and wave, one step for the rest', () => {
+test('1 golpe is one flash for pulse and strobe, one breath for breathe, one punch for zoom, one step for the rest', () => {
     const app = stageApp();
     for (const golpe of [1, 4]) {
         app.setGolpe('movement', golpe);
@@ -183,14 +183,12 @@ test('1 golpe is one flash for pulse and strobe, one full cycle for breathe and 
         const low = app.glowEngine.compute(5, 2 / golpe).intensity;
         near(low[0], 0.15, 'breathe low on the golpe');
         near(app.glowEngine.compute(5, 2.5 / golpe).intensity[0], 1, 'breathe peaks mid-golpe');
-        app.playMovement('wave');
-        const sample = beat => app.effectEngine.compute(5, 1, beat).offsetY;
-        assert.deepEqual(sample(2 / golpe), sample(3 / golpe), 'wave repeats every golpe');
-        assert.notDeepEqual(sample(2 / golpe), sample(2.125 / golpe), 'and moves inside it');
-        for (const name of ['expand', 'broken', 'equalizer', 'shake', 'zoomPulse']) {
+        for (const name of ['expand', 'broken', 'equalizer', 'shake', 'wave']) {
             app.playMovement(name);
             assert.equal(app.effectEngine.active.phase.rate, golpe, `${name} one step per golpe`);
         }
+        app.playMovement('zoomPulse');
+        assert.equal(app.effectEngine.active.phase.rate, 2 * golpe, 'zoom: a punch and a rest per golpe');
         for (const name of ['sweep', 'alternate']) {
             app.setGlowMode(name);
             assert.equal(app.glowEngine.active.phase.rate, golpe, `${name} one step per golpe`);

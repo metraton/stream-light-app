@@ -22,11 +22,7 @@ export class EffectEngine extends SequencePlayer {
         const offsetX = new Array(columnCount).fill(0);
         const offsetY = new Array(columnCount).fill(0);
         const scaleY = new Array(columnCount).fill(0);
-        let scale = null;
-        if (axis === 'scale') {
-            // A one-phase sequence: every step starts at the full punch and its easing carries it to rest.
-            scale = new Array(columnCount).fill(from * (1 - weight) * intensity);
-        }
+        const scale = axis === 'scale' ? new Array(columnCount).fill(blend(from, to)) : null;
         for (let i = 0; i < columnCount; i++) {
             if (axis === 'xy') {
                 offsetX[i] = blend(from.x[i], to.x[i]) * scaleFactor;

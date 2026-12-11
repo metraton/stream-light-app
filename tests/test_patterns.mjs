@@ -345,7 +345,7 @@ const MOVEMENT_PEAK_BOUNDS = {
     wave:      { px: [14, 15] },
     expand:    { px: [14, 15] },
     broken:    { px: [11, 12] },
-    shake:     { px: [1.5, 2] },
+    shake:     { px: [5.5, 6] },
     equalizer: { scale: [0.035, 0.04] },
     zoomPulse: {},
 };
@@ -388,13 +388,13 @@ test('pulse and strobe flash at full intensity on every beat at 1 golpe', () => 
     }
 });
 
-test('effect definitions are frozen and only pulse, strobe, breathe and wave play more than one step per golpe', () => {
+test('effect definitions are frozen and only pulse, strobe, breathe and zoom play more than one step per golpe', () => {
     assert.throws(() => { EFFECTS.wave.stepsPerGolpe = 9; }, TypeError);
     assert.throws(() => { GLOW_SEQUENCES.pulse.stepsPerGolpe = 9; }, TypeError);
     const multiStep = [...Object.entries(EFFECTS), ...Object.entries(GLOW_SEQUENCES)]
         .filter(([, def]) => 'stepsPerGolpe' in def)
         .map(([name, def]) => [name, def.stepsPerGolpe]);
-    assert.deepEqual(multiStep, [['wave', 8], ['breathe', 2], ['pulse', 2], ['strobe', 2]]);
+    assert.deepEqual(multiStep, [['zoomPulse', 2], ['breathe', 2], ['pulse', 2], ['strobe', 2]]);
     for (const [name, steps] of multiStep) {
         const def = EFFECTS[name] ?? GLOW_SEQUENCES[name];
         assert.equal(def.sequence.length, steps, `${name}: one golpe is its whole sequence`);

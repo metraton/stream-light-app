@@ -50,9 +50,53 @@ test('golpe de zoom follows intensity, the golpe and the easing buttons', async 
     const amount = EFFECTS.zoomPulse.phases.PUNCH;
     assert.ok(close(playing('zoomPulse', { intensity: 2 }).compute(COLUMN_COUNT, 1, 0).scale[0], 2 * amount));
     assert.ok(close(playing('zoomPulse', { golpe: 2 }).compute(COLUMN_COUNT, 1, 0.5).scale[0], amount), '1/2 golpe punches on the half beat');
-    assert.ok(close(playing('zoomPulse', { easing: 'linear' }).compute(COLUMN_COUNT, 1, 0.25).scale[0], amount * 0.75));
+    const linear = playing('zoomPulse', { easing: 'linear' });
+    assert.ok(close(linear.compute(COLUMN_COUNT, 1, 0.25).scale[0], amount * 0.5), 'Suave: down to rest by mid-golpe');
+    assert.ok(close(linear.compute(COLUMN_COUNT, 1, 0.75).scale[0], amount * 0.5), 'and back up to the next punch');
 
     const { EASING_MODES, sameCurve } = await import('../js/panel/layer-controls.js');
     const shown = EASING_MODES.find(mode => sameCurve(mode.curve, EFFECTS.zoomPulse.easing));
     assert.equal(shown?.label, 'Destello', 'the default easing lights a panel button');
+});
+
+const BPM = 120;
+const beatAtMs = ms => ms * BPM / 60000;
+
+test('at 120 BPM and 1 golpe Wave takes one keyframe every 500 ms and a whole wave in 4 s, like Equalizer', () => {
+    for (const name of ['wave', 'equalizer', 'shake', 'expand', 'broken']) {
+        const def = EFFECTS[name];
+        for (const [golpe, stepMs] of [[1, 500], [0.5, 1000], [4, 125]]) {
+            const engine = playing(name, { golpe });
+            const at = ms => JSON.stringify(engine.compute(COLUMN_COUNT, 1, beatAtMs(ms)));
+            for (let k = 0; k < def.sequence.length; k++) {
+                assert.equal(at(k * stepMs), at((k + def.sequence.length) * stepMs), `${name} at ${golpe}: cycle is ${def.sequence.length} golpes`);
+                assert.notEqual(at(k * stepMs), at((k + 0.5) * stepMs), `${name} at ${golpe}: moves inside golpe ${k}`);
+            }
+        }
+    }
+    const wave = playing('wave');
+    const sampled = [0, 125, 250, 375].map(ms => JSON.stringify(wave.compute(COLUMN_COUNT, 1, beatAtMs(ms))));
+    assert.equal(new Set(sampled).size, 4, 'wave glides through one golpe instead of jumping a keyframe per 62.5 ms');
+    assert.deepEqual(wave.frameAt(beatAtMs(499)).from, EFFECTS.wave.phases.UP, 'still leaving UP just before the first golpe ends');
+});
+
+test('Golpe de zoom punches once per golpe at 120 BPM, at 1 and 2 golpes and with every panel easing', async () => {
+    const { EASING_MODES } = await import('../js/panel/layer-controls.js');
+    const amount = EFFECTS.zoomPulse.phases.PUNCH;
+    for (const [golpe, golpeMs] of [[1, 500], [0.5, 1000]]) {
+        for (const { label, curve } of EASING_MODES) {
+            const engine = playing('zoomPulse', { golpe, easing: curve });
+            const at = ms => engine.compute(COLUMN_COUNT, 1, beatAtMs(ms)).scale[0];
+            const punches = [];
+            let resting = true;
+            for (let ms = 0; ms < 4 * golpeMs; ms += 1) {
+                const value = at(ms);
+                const full = close(value, amount);
+                if (resting && full) punches.push(ms);
+                if (full) resting = false;
+                if (value < amount * 0.1) resting = true;
+            }
+            assert.deepEqual(punches, [0, 1, 2, 3].map(k => k * golpeMs), `${label} at ${golpe}: one punch per golpe`);
+        }
+    }
 });

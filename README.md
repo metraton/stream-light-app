@@ -102,9 +102,8 @@ Each layer has its own golpe, set in three rows under the BPM at the top of the 
 | Effect | One golpe is |
 |--------|--------------|
 | Color patterns (None, Chase, Carousel, Mirror, Fill, Sparkle) | one frame |
-| Expand, Equalizer, Broken, Shake | one keyframe step |
-| Golpe de zoom | one punch |
-| Wave | one whole wave (all 8 keyframes) |
+| Expand, Equalizer, Broken, Shake, Wave | one keyframe step (a whole Wave or Equalizer is 8 golpes, Expand and Broken 4) |
+| Golpe de zoom | one punch and its rest |
 | Sweep, Alternate | one step (Sweep: one column) |
 | Pulse, Strobe | one flash (ON then OFF) |
 | Breathe | one whole breath (low to high and back) |
