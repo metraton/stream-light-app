@@ -119,7 +119,7 @@ export function createSequencerControls(sectionEl, app) {
     sectionEl.appendChild(patternPreview);
 
     // === Colors ===
-    const colorRow = keyRow(sectionEl, 'Base and colors (| 1-6)');
+    const colorRow = keyRow(sectionEl, 'Base y colores (| 1-6)');
 
     const baseBtn = document.createElement('button');
     baseBtn.className = 'base-btn';

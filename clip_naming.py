@@ -1,4 +1,4 @@
-"""Names new OBS clips after the rekordbox track heard in them; the rekordbox library is only ever read."""
+"""Names new OBS clips after the rekordbox tracks heard in them; the rekordbox library is only ever read."""
 
 import logging
 import os
@@ -24,7 +24,11 @@ CLIP_NAME = re.compile(
     re.IGNORECASE)
 ORIGINAL_MIX = re.compile(r'\s*[(\[]original mix[)\]]\s*$', re.IGNORECASE)
 INVALID_IN_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-NAME_PART_LIMIT = 80
+# '+' joins the two tracks, so inside an artist or title it becomes a hyphen like a space.
+JOINERS = re.compile(r'[\s+\-]+')
+# Under Windows' 260-character MAX_PATH, with room left for a "-NN" collision number.
+PATH_LIMIT = 240
+COLLISION_ROOM = 3
 
 HISTORY_QUERY = """
     SELECT sh.created_at, c.Title, a.Name, c.Length
@@ -93,9 +97,16 @@ def overlapping_plays(window_start, window_end, plays, lag):
     return heard
 
 
-def main_play(heard):
-    """The play heard longest; the earlier one on a tie."""
-    return max(heard, key=lambda entry: entry[1])[0]
+def named_plays(heard, plays):
+    """The two plays a reel is named after, in play order: the two heard longest, or the one heard and the play before it."""
+    if len(heard) > 2:
+        longest = sorted(heard, key=lambda entry: -entry[1])[:2]
+        return sorted((play for play, _ in longest), key=lambda play: play.logged_at)
+    if len(heard) == 2:
+        return [play for play, _ in heard]
+    only = heard[0][0]
+    earlier = [play for play in plays if play.logged_at < only.logged_at]
+    return [max(earlier, key=lambda play: play.logged_at), only] if earlier else [only]
 
 
 def song_title(title):
@@ -103,32 +114,39 @@ def song_title(title):
     return ORIGINAL_MIX.sub('', title).strip()
 
 
-def safe_part(text):
-    """Text usable inside a Windows file name: invalid characters become spaces, Unicode stays."""
-    cleaned = ' '.join(INVALID_IN_NAME.sub(' ', text).split())
-    return cleaned[:NAME_PART_LIMIT].rstrip(' .')
+def name_part(text):
+    """Text as one hyphen-joined piece of a Windows file name: invalid characters, spaces and '+' become one hyphen, Unicode stays."""
+    return JOINERS.sub('-', INVALID_IN_NAME.sub(' ', text)).strip('-. ')
 
 
 def spanish_day(moment):
     return f'{moment.day:02d}{SPANISH_MONTHS[moment.month - 1]}'
 
 
-def reel_stem(saved_at, play):
-    """reel-<DDmmm>-<HH-MM>-<Song>-<Artist>, the clip's local save time and its main track."""
-    song = safe_part(song_title(play.title)) or 'sin titulo'
-    artist = safe_part(play.artist) or 'sin artista'
-    return f'reel-{spanish_day(saved_at)}-{saved_at:%H-%M}-{song}-{artist}'
+def reel_stem(saved_at, plays, limit=None):
+    """reel-<DDmmm>-<HH-MM>-<Artist>-<Title>+<Artist>-<Title>, titles shortened longest first to fit limit characters."""
+    head = f'reel-{spanish_day(saved_at)}-{saved_at:%H-%M}-'
+    artists = [name_part(play.artist) or 'sin-artista' for play in plays]
+    titles = [name_part(song_title(play.title)) or 'sin-titulo' for play in plays]
+
+    def stem():
+        return head + '+'.join(f'{artist}-{title}' if title else artist for artist, title in zip(artists, titles))
+
+    while limit is not None and len(stem()) > limit and any(titles):
+        longest = max(range(len(titles)), key=lambda index: len(titles[index]))
+        titles[longest] = titles[longest][:-1].rstrip('-. ')
+    return stem()
 
 
-def credits(plays):
-    """One "Artist – Title" line per play, full titles, ready to paste as credits."""
-    return ''.join(f'{play.artist} – {play.title}\n' for play in plays)
+def stem_limit(folder, suffix):
+    """How long a clip's stem may be in folder so its full path stays under PATH_LIMIT."""
+    return PATH_LIMIT - len(str(folder)) - len(os.sep) - len(suffix) - COLLISION_ROOM
 
 
 def free_stem(folder, stem, suffix):
-    """The first of stem, stem-2, stem-3... whose clip and .txt sidecar names are both free in folder."""
+    """The first of stem, stem-2, stem-3... whose clip name is free in folder."""
     candidate, number = stem, 1
-    while (folder / f'{candidate}{suffix}').exists() or (folder / f'{candidate}.txt').exists():
+    while (folder / f'{candidate}{suffix}').exists():
         number += 1
         candidate = f'{stem}-{number}'
     return candidate
@@ -240,22 +258,20 @@ class ClipNamer:
             plays = []
         heard = overlapping_plays(window_start, clip.saved_at, plays, self._lag)
         if heard:
-            return self._rename(path, clip, heard) or gave_up
+            return self._rename(path, clip, named_plays(heard, plays)) or gave_up
         if gave_up:
             log.warning('no rekordbox track found for %s; name left unchanged', path.name)
         return gave_up
 
-    def _rename(self, path, clip, heard):
-        stem = free_stem(path.parent, reel_stem(clip.saved_at, main_play(heard)), path.suffix)
-        target = path.with_name(stem + path.suffix)
+    def _rename(self, path, clip, plays):
+        stem = reel_stem(clip.saved_at, plays, stem_limit(path.parent, path.suffix))
+        target = path.with_name(free_stem(path.parent, stem, path.suffix) + path.suffix)
         try:
             path.rename(target)
         except OSError as error:
             log.info('%s still in use (%s); retrying', path.name, error)
             return False
-        sidecar = path.with_name(stem + '.txt')
-        sidecar.write_text(credits([play for play, _ in heard]), encoding='utf-8')
-        log.info('%s -> %s (+ %s)', path.name, target.name, sidecar.name)
+        log.info('%s -> %s', path.name, target.name)
         return True
 
 

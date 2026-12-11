@@ -146,21 +146,26 @@ The tuned values in code are the app's base, and presets sit on top of it. The b
 
 ### Clip names
 
-While `serve.py` runs, a background thread names every new OBS clip after the rekordbox track heard in it, so a reel is ready to credit. It watches two folders, set in `CLIP_SOURCES` in `clip_naming.py`: the Aitum backtrack (`%USERPROFILE%\Videos\reel-raw\Backtrack_<date>_<time>.mp4`, the 90 s before the save) and the main Replay Buffer (`%USERPROFILE%\Videos\Replay_<date>_<time>.mp4`, the 20 s before). Clips already there when it starts are left alone.
+While `serve.py` runs, a background thread names every new OBS clip after the two rekordbox tracks heard in it, artist first, so a reel's artists are ready to look up and mention. It watches two folders, set in `CLIP_SOURCES` in `clip_naming.py`: the Aitum backtrack (`%USERPROFILE%\Videos\reel-raw\Backtrack_<date>_<time>.mp4`, the 90 s before the save) and the main Replay Buffer (`%USERPROFILE%\Videos\Replay_<date>_<time>.mp4`, the 20 s before). Clips already there when it starts are left alone.
 
 ```
 clip saved, its name = local save time T, it holds [T - 90 s, T]
   -> poll every 15 s until the file size holds still and T + 60 s has passed
   -> read rekordbox's play history (djmdSongHistory in master.db) through a read-only connection
   -> each track plays from its history time - 60 s until the next track starts or its length ends
-  -> rename to reel-<DDmmm>-<HH-MM>-<Song>-<Artist>.mp4, the track heard longest in the clip
-     + reel-....txt beside it: one "Artist – Title" line per track heard, in play order
+  -> pick two tracks, in play order:
+       two heard          -> both
+       one heard          -> the track played before it, then that one (just that one if it opened the set)
+       more than two      -> the two heard longest
+  -> rename to reel-<DDmmm>-<HH-MM>-<Artist>-<Title>+<Artist>-<Title>.mp4
   no track after 5 minutes (rekordbox closed, no history) -> the name stays, and the log says so
 ```
 
-- Example: `Backtrack_2026-12-07_23-37-45.mp4` becomes `reel-07dic-23-37-Confuso-Oruam Zior.mp4`, and its `.txt` lists Oruam Zior – Confuso and the track mixed in after it.
-- The date is the day and the Spanish short month (`ene` to `dic`), the time is the clip's save time. The song drops only a trailing `(Original Mix)`; other mix names stay. The `.txt` keeps full titles.
-- Characters Windows forbids in file names (`< > : " / \ | ? *`) become spaces; accents and other Unicode stay. A name already taken gets `-2`, `-3`.
+- Example: `Backtrack_2026-12-07_23-37-45.mp4` becomes `reel-07dic-23-37-Oruam-Zior-Confuso+Remco-Beekwilder-Konsequent.mp4`.
+- The date is the day and the Spanish short month (`ene` to `dic`), the time is the clip's save time. The title drops only a trailing `(Original Mix)`; other mix names stay.
+- A name has no spaces: spaces, `+` and characters Windows forbids in file names (`< > : " / \ | ? *`) inside an artist or title become one `-`, repeated hyphens collapse and none is left at either end; accents and other Unicode stay. `+` only ever separates the two tracks. A name already taken gets `-2`, `-3`.
+- When the full path would pass 240 characters (`PATH_LIMIT`), titles are shortened, longest first; artists are never cut.
+- No `.txt` beside the clip any more; the ones earlier versions wrote are left where they are.
 - rekordbox logs a track about a minute after it starts playing, which is why a clip waits 60 s; `PLAY_LAG_SECONDS` at the top of `clip_naming.py` is the one place to change it. Each attempt opens `%APPDATA%\Pioneer\rekordbox\master.db` read-only for one query and closes it, at most every 15 s and only while a clip is waiting; nothing is ever written to the library.
 - Renames and give-ups are printed by `serve.py` as `[clip-namer]` log lines.
 
@@ -250,7 +255,7 @@ No secret lives in the repo: `obs/profile/stream-light/service.example.json` has
 index.html          page shell and the no-camera notice
 panel.css           control panel styles: spacing, type, color and size tokens, then the button, slider and field components
 serve.py            file server + keyboard hook (Caps Lock live mode) + /events and /bound bridge, one process
-clip_naming.py      the clip namer serve.py starts: clip folders, play-history read, track spans, names and sidecars
+clip_naming.py      the clip namer serve.py starts: clip folders, play-history read, track spans, which two tracks, names
 requirements.txt    pyrekordbox, needed only for clip naming
 js/main.js          entry point: one page at a time (Web Lock), then starts the app with no click
 js/camera-rotation.js camera rotation rules for key 0 and the Cámaras section: order, on/off, unplugged cameras, saved order
