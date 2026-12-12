@@ -32,7 +32,7 @@ page connects to /events
 - Windows 10 (1607 or later) or 11, with Windows Python 3.8+ on `PATH` (not WSL Python: the hook is a Windows API). No packages to install: the hook uses `ctypes` from the standard library.
 - Only for naming OBS clips after the track playing (see "Clip names" below): Python 3.11+ and `pyrekordbox` with its SQLCipher reader, installed once with `python -m pip install -r <repo>\requirements.txt`. Without them `serve.py` prints `Clip naming off: pyrekordbox is not installed (...)` and everything else works.
 - No admin rights. One Windows limit applies: a low-level hook does not receive keys typed into a window running as administrator. If OBS runs elevated, keys typed while OBS is focused are not intercepted; run OBS unelevated or keep another window focused.
-- OBS Studio 32 (measured on 32.2.2) with the Aitum Vertical plugin installed. The Browser Source needs OBS launched with `--enable-media-stream`, as in "Start streaming".
+- OBS Studio 33 (in use: 33.0.3) with the Aitum Vertical plugin 1.6.9 or later installed; Aitum 1.6.6 and older lose the backtrack save hotkey on OBS 33. The Browser Source needs OBS launched with `--enable-media-stream`, as in "Start streaming".
 - Google Chrome, only for the `--chrome` option (the Chrome window route).
 - Node.js 22 or later, only to run the tests; `tests/test_obs_merge.mjs` also needs Windows PowerShell (it finds it through WSL interop too).
 
@@ -192,7 +192,7 @@ Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimi
 
 ### Set up OBS on a new machine
 
-1. Install OBS 32 and the Aitum Vertical plugin, start OBS once, then close it.
+1. Install OBS 33 and the Aitum Vertical plugin (1.6.9 or later, which installs to `C:\ProgramData\obs-studio\plugins\vertical-canvas`), start OBS once, then close it.
 2. Clone the repo in the Windows filesystem: `git clone https://github.com/metraton/stream-light-app.git`.
 3. With OBS closed, from PowerShell:
 
