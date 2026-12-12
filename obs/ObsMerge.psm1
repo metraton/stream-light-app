@@ -335,8 +335,8 @@ function Merge-SceneCollection {
 
 function Merge-VerticalConfig {
     <#
-    Returns the Aitum Vertical config with the repo canvas fields and the variant's canvas-level stream encoder set
-    on every canvas. The Instagram output is the one whose server is Instagram's, else the only output; it is left
+    Returns the Aitum Vertical config with the repo canvas fields and the variant's canvas-level stream and record
+    encoders set on every canvas. The Instagram output is the one whose server is Instagram's, else the only output; it is left
     exactly as it is (its server and key are typed in the plugin's UI). One is added only when none is found.
     #>
     param([psobject]$Existing, [psobject]$Template, [psobject]$Encoder, [string]$ReelDir)

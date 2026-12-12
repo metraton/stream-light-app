@@ -5,5 +5,13 @@
         "bitrate": 3000,
         "keyint_sec": 2,
         "profile": "high"
+    },
+    "record_advanced_settings": true,
+    "record_encoder": "obs_qsv11_v2",
+    "record_encoder_settings": {
+        "rate_control": "ICQ",
+        "icq_quality": 20,
+        "keyint_sec": 2,
+        "profile": "high"
     }
 }

@@ -208,7 +208,7 @@ Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimi
 
 Then, each session, launch as in "Start streaming" above.
 
-The Browser Source (`http://localhost:8080/`, 1920x1080) keeps "Shutdown source when not visible" unchecked, so the page never stops. `serve.py` sends `Cache-Control: no-cache` on every file, so after a `git pull` refreshing the source loads the new files. A camera can be held by one consumer at a time, so the Chrome window (`--chrome`) and the Browser Source cannot run together.
+The Browser Source is the `?dual` page (`http://localhost:8080/?dual`, 3000x1920), one browser shared by both canvases: the main "Scene" crops it to the landscape view (crop right 1080, bottom 840, leaving 1920x1080 at 0,0) and the Aitum "Vertical Scene" to the portrait view (crop left 1920, no rotation, scale 1, at 0,0, leaving 1080x1920). It keeps "Shutdown source when not visible" unchecked, so the page never stops. `serve.py` sends `Cache-Control: no-cache` on every file, so after a `git pull` refreshing the source loads the new files. A camera can be held by one consumer at a time, so the Chrome window (`--chrome`) and the Browser Source cannot run together.
 
 ### What the installer sets
 
@@ -224,25 +224,30 @@ The Browser Source (`http://localhost:8080/`, 1920x1080) keeps "Shutdown source 
   Both are 1080p30 with a 2 s keyframe, reconnect every 2 s up to 25 times, dynamic bitrate on, audio at 48 kHz and AAC 320 kbps. `user.ini` keeps the active profile when it is already one of these, otherwise it selects `stream-light`.
 - The encoder per graphics card: `nvidia` when `Win32_VideoController` lists an NVIDIA GPU, `intel` otherwise (`-Variant` overrides). The per-GPU files are in `obs/profile/encoders/<variant>/` and `obs/vertical/encoders/<variant>.json`.
 
-  | Variant | Stream | Recording | Vertical stream |
-  |---------|--------|-----------|-----------------|
-  | `nvidia` | NVENC H.264 CBR, P5, tune hq, two-pass quarter res | NVENC HEVC, CQP 20 | NVENC H.264 CBR 3000 kbps, no B-frames, lookahead and adaptive quantization off |
-  | `intel` | QuickSync H.264 CBR | QuickSync, ICQ 20 | QuickSync H.264 CBR 3000 kbps |
+  | Variant | Stream | Recording | Vertical stream | Backtrack and vertical recording |
+  |---------|--------|-----------|-----------------|----------------------------------|
+  | `nvidia` | NVENC H.264 CBR, P5, tune hq, two-pass quarter res | NVENC HEVC, CQP 20 | NVENC H.264 CBR 4500 kbps, no B-frames, lookahead and adaptive quantization off | NVENC HEVC CQVBR, CQ 19, max 40000 kbps, P5, tune hq, two-pass quarter res, lookahead and adaptive quantization on, 2 B-frames |
+  | `intel` | QuickSync H.264 CBR | QuickSync, ICQ 20 | QuickSync H.264 CBR 3000 kbps | QuickSync H.264 ICQ 20 |
 - Sign-ins are never touched in an existing profile: `service.json`, `[YouTube]`, `[Auth]` and `[Panels] CookieId`. A profile the script creates takes them from an installed signed-in `stream-light` profile, with a copy of that profile's browser cookie folder under a new `CookieId`, so its YouTube docks stay signed in. They are copied between installed profiles only, never into the repo.
 - The dock layout in `obs/profile/stream-light/basic.ini` `[YouTube - RTMP] DockState` (YouTube chat and Live Control Panel on the left, Stream Health below them) is applied when the repo layout changed since the last install (`[StreamLight] DockStateHash` in the profile), so a layout you arrange in OBS survives a reinstall.
 - The scene collection `stream-light-scenes` (`obs/scenes/stream-light-scenes.json`): repo sources are updated by uuid or name; sources, scene items, hotkeys and transitions you added are kept.
 - The Stream Health dock and `RecordWhenStreaming=true` in `user.ini`, and `BrowserHWAccel=false` in `global.ini`: with Browser Source hardware acceleration on (OBS 32.2.2) the stage rendered shifted on the Intel laptop and garbled on the NVIDIA PC.
-- Aitum Vertical (`plugin_config\vertical-canvas\config.json`): canvas 1080x1920, backtrack 90 s to `-ReelDir` (default `%USERPROFILE%\Videos\reel-raw`), the variant's canvas-level stream encoder. The Instagram output is the one whose server is Instagram's, else the only output; it is never edited, and one named `Instagram` is added only when none exists.
+- Aitum Vertical (`plugin_config\vertical-canvas\config.json`): canvas 1080x1920, backtrack 90 s to `-ReelDir` (default `%USERPROFILE%\Videos\reel-raw`) as `Backtrack_<date>_<time>.mp4`, the variant's canvas-level stream encoder, and its own record encoder (`record_advanced_settings`). The vertical recording folder (`record_path`) is yours and is kept. The Instagram output is the one whose server is Instagram's, else the only output; it is never edited, and one named `Instagram` is added only when none exists.
 
-`tests/test_obs_merge.mjs` runs the installer twice on a copy of a laptop-shaped settings folder with fake secrets and checks that keys, sign-ins and the active profile and collection survive with no duplicates.
+`tests/test_obs_merge.mjs` runs the installer twice on a copy of a laptop-shaped settings folder with fake secrets and checks that keys, sign-ins and the active profile and collection survive with no duplicates, that an existing install and a new one both end with the `?dual` browser and its two crops and the vertical encoders, and that a second run changes nothing in the collection or the Aitum config.
 
 ### Audio, vertical and outputs
 
 The set's audio is "Application Audio Capture (BETA)" on rekordbox, matched by executable (`"priority": 2`, "Match title, otherwise find window of same executable"), so it survives rekordbox updates that change the window title or class. It is on track 1 only, at volume 0.86 (about -1.3 dB); Mic/Aux stays in the collection, muted and at 0. The installer rewrites the rekordbox source from the repo, so a fader change made in OBS returns to 0.86 on the next install; Mic/Aux is only created, never rewritten.
 
-The Aitum Vertical canvas is 1080x1920 so reels are recorded at full 1080p, and its "Vertical Scene" shows the same Browser source as the main scene (a reference, not a second browser), rotated 270 degrees at scale 1 so it fills the canvas exactly. The Instagram output may scale that canvas down on its own; the installer never edits it. The backtrack keeps the last 90 s; its save hotkey is stored as `OBS_KEY_SLASH`, the `/` key on a US layout and `}` on a Latin American one.
+The Aitum Vertical canvas is 1080x1920 so reels are recorded at full 1080p, and its "Vertical Scene" shows the same Browser source as the main scene (a reference, not a second browser), cropped to the `?dual` page's portrait view at scale 1 so it fills the canvas exactly. The backtrack keeps the last 90 s; its save hotkey is stored as `OBS_KEY_SLASH`, the `/` key on a US layout and `}` on a Latin American one.
 
-The main OBS Replay Buffer is on, 20 s and 512 MB (`RecRB`, `RecRBTime`, `RecRBSize` in the common `basic.ini`, asserted by `tests/test_obs_secrets.mjs`), because the Aitum backtrack depends on it: without it the plugin logs "Can't start backtrack when no replay buffer is found". The installer only turns `RecRB` on; the length and size you set are kept.
+The vertical outputs use two encoders:
+
+- Instagram streams the canvas itself at 1080x1920 with the canvas stream encoder (`stream_encoder_settings`, CBR 4500 kbps on `nvidia`). The Instagram output's own scale and encoder settings are ignored unless the Aitum Multistream plugin is loaded, which this setup does not use; the installer never edits that output.
+- The backtrack and the vertical recording share their own encoder (`record_advanced_settings`, `record_encoder`, `record_encoder_settings`), tuned for clips rather than for a live link. On `nvidia` it is HEVC CQVBR at CQ 19 with a 40000 kbps ceiling: one step finer than the main recording's CQP 20, which measured 13 to 37 Mbps on the stage, so most clips stay under the ceiling instead of being shaped by it, at roughly 150 to 450 MB per 90 s clip. With its own encoder Aitum no longer starts and stops the main Replay Buffer to borrow one, writes `file_format` (`mp4`) instead of falling back to mkv, and names files after `filename_formatting`, which the installer sets to `Backtrack_%CCYY-%MM-%DD_%hh-%mm-%ss` so the clip namer still finds the backtrack clips. Vertical recordings take the same name pattern in their own folder.
+
+The main OBS Replay Buffer stays on, 20 s and 512 MB (`RecRB`, `RecRBTime`, `RecRBSize` in the common `basic.ini`, asserted by `tests/test_obs_secrets.mjs`), for the main `Replay_` clips. The installer only turns `RecRB` on; the length and size you set are kept.
 
 Recording starts with the stream ("Automatically record when streaming" is on), and that is safe on OBS 32.2.2: 9 stream starts with recording alongside ran without a crash. The one crash, on 2026-10-14, was on the video thread (exception `c0000005` in `default_raw_video_callback`, `obs.dll`) and came while the Replay Buffer was starting and stopping in the same moment as the stream and the recording. So start the Instagram output and the backtrack first, wait a few seconds until the Replay Buffer has settled, then Start Streaming.
 

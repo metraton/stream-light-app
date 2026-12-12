@@ -2,7 +2,7 @@
     "stream_encoder": "obs_nvenc_h264_tex",
     "stream_encoder_settings": {
         "rate_control": "CBR",
-        "bitrate": 3000,
+        "bitrate": 4500,
         "keyint_sec": 2,
         "preset": "p5",
         "tune": "hq",
@@ -14,5 +14,20 @@
         "max_bitrate": 0,
         "cqp": 1,
         "bf": 0
+    },
+    "record_advanced_settings": true,
+    "record_encoder": "obs_nvenc_hevc_tex",
+    "record_encoder_settings": {
+        "rate_control": "CQVBR",
+        "target_quality": 19,
+        "max_bitrate": 40000,
+        "keyint_sec": 2,
+        "preset": "p5",
+        "tune": "hq",
+        "multipass": "qres",
+        "profile": "main",
+        "lookahead": true,
+        "adaptive_quantization": true,
+        "bf": 2
     }
 }

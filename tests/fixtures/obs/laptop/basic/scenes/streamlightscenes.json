@@ -19,6 +19,29 @@
             "settings": {
                 "items": [{ "name": "Browser", "source_uuid": "8359570d-3386-4941-9702-541fb3ddbf90", "id": 3 }]
             }
+        },
+        {
+            "name": "Vertical Scene",
+            "uuid": "4500780f-8f3f-4370-af32-a277274df807",
+            "id": "scene",
+            "settings": {
+                "order": 0,
+                "canvas_active": true,
+                "items": [
+                    {
+                        "name": "Browser",
+                        "source_uuid": "8359570d-3386-4941-9702-541fb3ddbf90",
+                        "id": 5,
+                        "rot": 270.0,
+                        "scale_ref": { "x": 1080.0, "y": 1920.0 },
+                        "crop_left": 0,
+                        "pos": { "x": 0.0, "y": 1920.0 },
+                        "pos_rel": { "x": -0.5625, "y": 1.0 },
+                        "scale": { "x": 1.0, "y": 1.0 },
+                        "scale_rel": { "x": 1.0, "y": 1.0 }
+                    }
+                ]
+            }
         }
     ]
 }

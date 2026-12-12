@@ -24,18 +24,24 @@ $common = @{
     ServiceExample = [IO.File]::ReadAllText((Join-Path $repo 'obs\profile\stream-light\service.example.json'))
 }
 $installed = Read-Files (Join-Path $PSScriptRoot 'installed')
+$repoScenes = [IO.File]::ReadAllText((Join-Path $repo 'obs\scenes\stream-light-scenes.json'))
+$canvasTemplate = [IO.File]::ReadAllText((Join-Path $repo 'obs\vertical\canvas.json'))
+$nvidiaVertical = [IO.File]::ReadAllText((Join-Path $repo 'obs\vertical\encoders\nvidia.json'))
 
 $result = [ordered]@{
-    existing = Merge-ProfileFiles @common -Existing $installed -Donor $null
-    fresh    = Merge-ProfileFiles @common -Existing @{} -Donor $installed
-    blank    = Merge-ProfileFiles @common -Existing @{} -Donor $null
-    scenes   = Merge-SceneCollection ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'installed-scenes.json')) | ConvertFrom-Json) `
-    ([IO.File]::ReadAllText((Join-Path $repo 'obs\scenes\stream-light-scenes.json')) | ConvertFrom-Json)
-    vertical = Merge-VerticalConfig `
+    existing      = Merge-ProfileFiles @common -Existing $installed -Donor $null
+    fresh         = Merge-ProfileFiles @common -Existing @{} -Donor $installed
+    blank         = Merge-ProfileFiles @common -Existing @{} -Donor $null
+    scenes        = Merge-SceneCollection ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'installed-scenes.json')) | ConvertFrom-Json) `
+    ($repoScenes | ConvertFrom-Json)
+    freshScenes   = Merge-SceneCollection $null ($repoScenes | ConvertFrom-Json)
+    vertical      = Merge-VerticalConfig `
     ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'laptop\plugin_config\vertical-canvas\config.json')) | ConvertFrom-Json) `
-    ([IO.File]::ReadAllText((Join-Path $repo 'obs\vertical\canvas.json')) | ConvertFrom-Json) `
-    ([IO.File]::ReadAllText((Join-Path $repo 'obs\vertical\encoders\nvidia.json')) | ConvertFrom-Json) 'C:\reel'
+    ($canvasTemplate | ConvertFrom-Json) ($nvidiaVertical | ConvertFrom-Json) 'C:\reel'
+    freshVertical = Merge-VerticalConfig $null ($canvasTemplate | ConvertFrom-Json) ($nvidiaVertical | ConvertFrom-Json) 'C:\reel'
 }
+$result['verticalAgain'] = Merge-VerticalConfig ((ConvertTo-Json -InputObject $result.vertical -Depth 30) | ConvertFrom-Json) `
+($canvasTemplate | ConvertFrom-Json) ($nvidiaVertical | ConvertFrom-Json) 'C:\reel'
 
 # The real installer, run twice on a copy of the laptop-shaped settings folder in a scratch directory that is
 # removed afterwards; each snapshot maps relative path -> text.

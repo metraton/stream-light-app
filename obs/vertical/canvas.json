@@ -12,7 +12,9 @@
                 }
             ]
         },
-        "stream_advanced_settings": true
+        "stream_advanced_settings": true,
+        "file_format": "mp4",
+        "filename_formatting": "Backtrack_%CCYY-%MM-%DD_%hh-%mm-%ss"
     },
     "instagram_output": {
         "name": "Instagram",

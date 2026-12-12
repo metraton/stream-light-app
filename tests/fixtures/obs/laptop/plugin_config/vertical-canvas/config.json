@@ -16,7 +16,13 @@
             ],
             "stream_advanced_settings": false,
             "stream_encoder": "ffmpeg_svt_av1",
-            "stream_encoder_settings": { "bitrate": 50, "cqp": 1 }
+            "stream_encoder_settings": { "bitrate": 50, "cqp": 1 },
+            "record_path": "D:\\Fake\\Vertical",
+            "record_advanced_settings": false,
+            "filename_formatting": "%CCYY-%MM-%DD %hh-%mm-%ss",
+            "file_format": "mkv",
+            "record_encoder": "",
+            "record_encoder_settings": {}
         }
     ]
 }

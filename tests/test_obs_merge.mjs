@@ -185,7 +185,7 @@ test('laptop layout: the repo dock layout replaces an old one once, and a layout
     assert.equal(ini(second['user.ini']).BasicWindow.DockState, 'FAKE-REARRANGED');
 });
 
-test('laptop layout: the Aitum canvas and its stream encoder come from the repo and the variant', () => {
+test('laptop layout: the Aitum canvas and its stream and record encoders come from the repo and the variant', () => {
     const canvas = JSON.parse(result.installed['plugin_config/vertical-canvas/config.json']).canvas[0];
     assert.equal(canvas.width, 1080);
     assert.equal(canvas.height, 1920);
@@ -194,19 +194,51 @@ test('laptop layout: the Aitum canvas and its stream encoder come from the repo 
     assert.equal(canvas.stream_advanced_settings, true);
     assert.equal(canvas.stream_encoder, 'obs_qsv11_v2');
     assert.equal(canvas.stream_encoder_settings.bitrate, 3000);
+    assert.equal(canvas.record_advanced_settings, true);
+    assert.equal(canvas.record_encoder, 'obs_qsv11_v2');
+    assert.deepEqual(canvas.record_encoder_settings, { rate_control: 'ICQ', icq_quality: 20, keyint_sec: 2, profile: 'high' });
+    assert.equal(canvas.file_format, 'mp4');
+    assert.equal(canvas.record_path, 'D:\\Fake\\Vertical', 'the vertical recording folder stays the user\'s');
 });
 
-test('the nvidia vertical stream encoder carries the tuning used live, B-frames and lookahead off', () => {
-    const canvas = result.vertical.canvas[0];
-    assert.equal(canvas.stream_encoder, 'obs_nvenc_h264_tex');
-    assert.deepEqual(canvas.stream_encoder_settings, {
-        rate_control: 'CBR', bitrate: 3000, keyint_sec: 2, preset: 'p5', tune: 'hq', multipass: 'qres',
-        profile: 'high', lookahead: false, adaptive_quantization: false, target_quality: 1, max_bitrate: 0,
-        cqp: 1, bf: 0,
+test('laptop layout: a second install leaves the Aitum config and the collection as the first one wrote them', () => {
+    for (const path of ['plugin_config/vertical-canvas/config.json', 'basic/scenes/streamlightscenes.json']) {
+        assert.deepEqual(JSON.parse(result.reinstalled[path]), JSON.parse(result.installed[path]), path);
+    }
+});
+
+const nvidiaStream = {
+    rate_control: 'CBR', bitrate: 4500, keyint_sec: 2, preset: 'p5', tune: 'hq', multipass: 'qres',
+    profile: 'high', lookahead: false, adaptive_quantization: false, target_quality: 1, max_bitrate: 0,
+    cqp: 1, bf: 0,
+};
+const nvidiaRecord = {
+    rate_control: 'CQVBR', target_quality: 19, max_bitrate: 40000, keyint_sec: 2, preset: 'p5', tune: 'hq',
+    multipass: 'qres', profile: 'main', lookahead: true, adaptive_quantization: true, bf: 2,
+};
+const verticals = { 'an existing config': () => result.vertical, 'a new config': () => result.freshVertical };
+
+for (const [label, vertical] of Object.entries(verticals)) {
+    test(`nvidia, ${label}: Instagram streams CBR 4500 with the live tuning, the backtrack records with its own HEVC encoder`, () => {
+        const canvas = vertical().canvas[0];
+        assert.equal(canvas.stream_encoder, 'obs_nvenc_h264_tex');
+        assert.deepEqual(canvas.stream_encoder_settings, nvidiaStream);
+        assert.equal(canvas.record_advanced_settings, true);
+        assert.equal(canvas.record_encoder, 'obs_nvenc_hevc_tex');
+        assert.deepEqual(canvas.record_encoder_settings, nvidiaRecord);
+        assert.equal(canvas.backtrack, true);
+        assert.equal(canvas.backtrack_seconds, 90);
+        assert.equal(canvas.backtrack_path, 'C:\\reel');
+        assert.equal(canvas.file_format, 'mp4');
+        assert.equal(canvas.filename_formatting, 'Backtrack_%CCYY-%MM-%DD_%hh-%mm-%ss', 'clip_naming.py finds Backtrack_<date>_<time>');
     });
+}
+
+test('nvidia: merging the Aitum config a second time changes nothing', () => {
+    assert.deepEqual(result.verticalAgain, result.vertical);
 });
 
-test('laptop layout: the collection gains the rekordbox capture matched by executable and the vertical transform', () => {
+test('laptop layout: the collection gains the rekordbox capture matched by executable', () => {
     const scenes = JSON.parse(result.installed['basic/scenes/streamlightscenes.json']);
     const capture = scenes.sources.find(source => source.id === 'wasapi_process_output_capture');
     assert.match(capture.settings.window, /:rekordbox\.exe$/);
@@ -214,6 +246,30 @@ test('laptop layout: the collection gains the rekordbox capture matched by execu
     assert.equal(capture.volume, 0.8602553009986877);
     assert.deepEqual([scenes.AuxAudioDevice1.volume, scenes.AuxAudioDevice1.muted], [0, true]);
     assert.equal(scenes.DesktopAudioDevice1, undefined);
-    const vertical = scenes.sources.find(source => source.name === 'Vertical Scene').settings.items[0];
-    assert.deepEqual([vertical.rot, vertical.pos, vertical.scale.x], [270, { x: 0, y: 1920 }, 1]);
 });
+
+const collections = {
+    'an existing install (laptop, 270 degree vertical item)': () => JSON.parse(result.installed['basic/scenes/streamlightscenes.json']),
+    'a new install': () => result.freshScenes,
+};
+const crop = item => [item.crop_left, item.crop_top, item.crop_right, item.crop_bottom];
+
+for (const [label, scenes] of Object.entries(collections)) {
+    test(`${label}: one ?dual browser at 3000x1920, cropped to the landscape view in Scene and the portrait view in Vertical Scene`, () => {
+        const sources = scenes().sources;
+        const browsers = sources.filter(source => source.id === 'browser_source');
+        assert.equal(browsers.length, 1);
+        assert.deepEqual(browsers[0].settings, { url: 'http://localhost:8080/?dual', width: 3000, height: 1920 });
+        const itemIn = scene => sources.find(source => source.name === scene).settings.items
+            .find(item => item.source_uuid === browsers[0].uuid);
+        const main = itemIn('Scene');
+        assert.deepEqual(crop(main), [0, 0, 1080, 840]);
+        assert.deepEqual([main.rot, main.pos, main.scale], [0, { x: 0, y: 0 }, { x: 1, y: 1 }]);
+        const vertical = itemIn('Vertical Scene');
+        assert.deepEqual(crop(vertical), [1920, 0, 0, 0]);
+        assert.deepEqual([vertical.rot, vertical.pos, vertical.scale], [0, { x: 0, y: 0 }, { x: 1, y: 1 }]);
+        // OBS 32 loads pos_rel over pos: x = (2 * 0 - 1080) / 1920, y = 2 * 0 / 1920 - 1 on the 1080x1920 canvas.
+        assert.deepEqual([vertical.pos_rel, vertical.scale_rel, vertical.scale_ref],
+            [{ x: -0.5625, y: -1 }, { x: 1, y: 1 }, { x: 1080, y: 1920 }]);
+    });
+}
