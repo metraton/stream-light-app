@@ -24,8 +24,21 @@ test('built-in sets have unique names and five valid hex colors each', () => {
     }
 });
 
-test('the curated sets keep the user\'s key 1 to 5 order, and Neón (a copy of Original) is gone', () => {
+test('the curated sets place each color on its energy key (docs/energias.md), and Neón (a copy of Original) is gone', () => {
     assert.deepEqual(Object.fromEntries(BUILTIN_SETS.filter(s => s.name !== 'Original').map(s => [s.name, [...s.colors]])), {
+        'Atardecer': ['#ffc93c', '#ff3c38', '#7b2cbf', '#ff8c42', '#c9184a'],
+        'Océano': ['#00f5d4', '#0096c7', '#4361ee', '#48cae4', '#3a86ff'],
+        'Púrpura místico': ['#e0aaff', '#c77dff', '#9d4edd', '#ff77e9', '#ff4fa3'],
+        'Cálido': ['#ffd60a', '#ff9e00', '#ff5400', '#ffb4a2', '#ff006e'],
+        'Frío': ['#caf0f8', '#2ec4b6', '#7209b7', '#4cc9f0', '#4361ee'],
+        'Pastel': ['#fdffb6', '#a0c4ff', '#ffadad', '#caffbf', '#f49ac1'],
+        'Rayos X': ['#ffffff', '#7df9ff', '#4d9fff', '#e0ffff', '#00ffff'],
+    });
+    assert.equal(BUILTIN_SETS[0].name, 'Original');
+});
+
+test('the reorder kept each curated set\'s five hexes: only their positions changed', () => {
+    const beforeReorder = {
         'Atardecer': ['#ffc93c', '#ff8c42', '#ff3c38', '#c9184a', '#7b2cbf'],
         'Océano': ['#00f5d4', '#48cae4', '#0096c7', '#3a86ff', '#4361ee'],
         'Púrpura místico': ['#e0aaff', '#ff77e9', '#ff4fa3', '#c77dff', '#9d4edd'],
@@ -33,8 +46,11 @@ test('the curated sets keep the user\'s key 1 to 5 order, and Neón (a copy of O
         'Frío': ['#caf0f8', '#4cc9f0', '#2ec4b6', '#4361ee', '#7209b7'],
         'Pastel': ['#fdffb6', '#caffbf', '#a0c4ff', '#ffadad', '#f49ac1'],
         'Rayos X': ['#ffffff', '#e0ffff', '#7df9ff', '#00ffff', '#4d9fff'],
-    });
-    assert.equal(BUILTIN_SETS[0].name, 'Original');
+    };
+    for (const [name, hexes] of Object.entries(beforeReorder)) {
+        const set = BUILTIN_SETS.find(s => s.name === name);
+        assert.deepEqual([...set.colors].sort(), [...hexes].sort(), name);
+    }
 });
 
 test('"Original" is the default colors in slot order', () => {

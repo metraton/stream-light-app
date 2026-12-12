@@ -63,13 +63,35 @@ test('applying each built-in set gives every color button its slot hex and the w
     }
 });
 
+test('selecting each built-in set paints keys 1 to 5 with the approved hexes, read back from CONFIG and the panel', () => {
+    const approved = {
+        'Original': ['#ffff00', '#55aaff', '#ff0000', '#00ff00', '#ff00ff'],
+        'Atardecer': ['#ffc93c', '#ff3c38', '#7b2cbf', '#ff8c42', '#c9184a'],
+        'Océano': ['#00f5d4', '#0096c7', '#4361ee', '#48cae4', '#3a86ff'],
+        'Púrpura místico': ['#e0aaff', '#c77dff', '#9d4edd', '#ff77e9', '#ff4fa3'],
+        'Cálido': ['#ffd60a', '#ff9e00', '#ff5400', '#ffb4a2', '#ff006e'],
+        'Frío': ['#caf0f8', '#2ec4b6', '#7209b7', '#4cc9f0', '#4361ee'],
+        'Pastel': ['#fdffb6', '#a0c4ff', '#ffadad', '#caffbf', '#f49ac1'],
+        'Rayos X': ['#ffffff', '#7df9ff', '#4d9fff', '#e0ffff', '#00ffff'],
+    };
+    assert.deepEqual(BUILTIN_SETS.map(s => s.name), Object.keys(approved));
+    const panel = buildSequencerAndColorHexLikePanelJs();
+    for (const [name, hexes] of Object.entries(approved)) {
+        applySet(panel, name);
+        const inConfig = CONFIG.colorOrder.map(slot => '#' + CONFIG.colors[slot].toString(16).padStart(6, '0'));
+        assert.deepEqual(inConfig, hexes, `${name} in CONFIG`);
+        assert.deepEqual(slotTiles(panel).map(t => t.hex), hexes, `${name} slot tiles`);
+        assert.deepEqual(buttonSwatches(panel), hexes, `${name} key buttons`);
+    }
+});
+
 test('a palette base and the Colors chip name the color the set put in that slot', () => {
     const panel = buildSequencerAndColorHexLikePanelJs();
     panel.app.baseColor = 4;
     panel.app.toggleColor(1);
     applySet(panel, 'Atardecer');
-    assert.equal(baseWord(panel), 'Base: Púrpura');
-    assert.equal(panel.sequencerEl.querySelector('.layer-tag').textContent, 'Colors: Naranja');
+    assert.equal(baseWord(panel), 'Base: Rojo oscuro');
+    assert.equal(panel.sequencerEl.querySelector('.layer-tag').textContent, 'Colors: Rojo');
 });
 
 test('editing one hex renames and recolors its button at once', () => {

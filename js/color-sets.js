@@ -19,15 +19,16 @@ export function hexFromInt(val) {
     return '#' + val.toString(16).padStart(6, '0');
 }
 
+// Each key carries the same energy in every set; docs/energias.md has the rule to place colors.
 export const BUILTIN_SETS = Object.freeze([
     { name: 'Original', colors: CONFIG.colorOrder.map(name => hexFromInt(DEFAULTS.colors[name])) },
-    { name: 'Atardecer', colors: ['#ffc93c', '#ff8c42', '#ff3c38', '#c9184a', '#7b2cbf'] },
-    { name: 'Océano', colors: ['#00f5d4', '#48cae4', '#0096c7', '#3a86ff', '#4361ee'] },
-    { name: 'Púrpura místico', colors: ['#e0aaff', '#ff77e9', '#ff4fa3', '#c77dff', '#9d4edd'] },
-    { name: 'Cálido', colors: ['#ffb4a2', '#ffd60a', '#ff9e00', '#ff5400', '#ff006e'] },
-    { name: 'Frío', colors: ['#caf0f8', '#4cc9f0', '#2ec4b6', '#4361ee', '#7209b7'] },
-    { name: 'Pastel', colors: ['#fdffb6', '#caffbf', '#a0c4ff', '#ffadad', '#f49ac1'] },
-    { name: 'Rayos X', colors: ['#ffffff', '#e0ffff', '#7df9ff', '#00ffff', '#4d9fff'] },
+    { name: 'Atardecer', colors: ['#ffc93c', '#ff3c38', '#7b2cbf', '#ff8c42', '#c9184a'] },
+    { name: 'Océano', colors: ['#00f5d4', '#0096c7', '#4361ee', '#48cae4', '#3a86ff'] },
+    { name: 'Púrpura místico', colors: ['#e0aaff', '#c77dff', '#9d4edd', '#ff77e9', '#ff4fa3'] },
+    { name: 'Cálido', colors: ['#ffd60a', '#ff9e00', '#ff5400', '#ffb4a2', '#ff006e'] },
+    { name: 'Frío', colors: ['#caf0f8', '#2ec4b6', '#7209b7', '#4cc9f0', '#4361ee'] },
+    { name: 'Pastel', colors: ['#fdffb6', '#a0c4ff', '#ffadad', '#caffbf', '#f49ac1'] },
+    { name: 'Rayos X', colors: ['#ffffff', '#7df9ff', '#4d9fff', '#e0ffff', '#00ffff'] },
 ].map(set => Object.freeze({ name: set.name, colors: Object.freeze(set.colors) })));
 
 /**

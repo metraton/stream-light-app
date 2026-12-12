@@ -28,13 +28,13 @@ test('the built-in sets read as the colors they show', () => {
     const named = Object.fromEntries(BUILTIN_SETS.map(({ name, colors }) => [name, slotWords(colors)]));
     assert.deepEqual(named, {
         'Original': ['Amarillo', 'Azul', 'Rojo', 'Verde', 'Magenta'],
-        'Atardecer': ['Amarillo', 'Naranja', 'Rojo', 'Rojo oscuro', 'Púrpura'],
-        'Océano': ['Turquesa', 'Celeste claro', 'Celeste', 'Azul', 'Azul oscuro'],
-        'Púrpura místico': ['Púrpura muy claro', 'Magenta', 'Rosa', 'Púrpura claro', 'Púrpura'],
-        'Cálido': ['Salmón', 'Amarillo', 'Naranja claro', 'Naranja', 'Rosa'],
-        'Frío': ['Celeste claro', 'Celeste', 'Turquesa', 'Azul', 'Púrpura'],
-        'Pastel': ['Amarillo', 'Verde', 'Azul', 'Salmón', 'Rosa'],
-        'Rayos X': ['Blanco', 'Cian muy claro', 'Cian claro', 'Cian', 'Azul'],
+        'Atardecer': ['Amarillo', 'Rojo', 'Púrpura', 'Naranja', 'Rojo oscuro'],
+        'Océano': ['Turquesa', 'Celeste', 'Azul oscuro', 'Celeste claro', 'Azul'],
+        'Púrpura místico': ['Púrpura muy claro', 'Púrpura claro', 'Púrpura', 'Magenta', 'Rosa'],
+        'Cálido': ['Amarillo', 'Naranja claro', 'Naranja', 'Salmón', 'Rosa'],
+        'Frío': ['Celeste claro', 'Turquesa', 'Púrpura', 'Celeste', 'Azul'],
+        'Pastel': ['Amarillo', 'Azul', 'Salmón', 'Verde', 'Rosa'],
+        'Rayos X': ['Blanco', 'Cian claro', 'Azul', 'Cian muy claro', 'Cian'],
     });
 });
 
