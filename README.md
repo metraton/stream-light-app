@@ -112,12 +112,12 @@ A mood sets the three golpes and never the BPM:
 
 | Mood | Color | Movimiento | Glow |
 |------|-------|------------|------|
-| Calm | 4 golpes | 2 golpes | 2 golpes |
-| Groove | 2 golpes | 1 golpe | 1 golpe |
-| Build | 1 golpe | 1/2 golpe | 1/2 golpe |
-| Tension | 1 golpe | 1/4 golpe | 1/2 golpe |
-| Peak | 1/2 golpe | 1/4 golpe | 1/4 golpe |
-| Mystic | 4 golpes | 2 golpes | 4 golpes |
+| Calm | 4 golpes | 2 golpes | 1 golpe |
+| Groove | 2 golpes | 1/2 golpe | 2 golpes |
+| Build | 1 golpe | 1 golpe | 1/2 golpe |
+| Tension | 1 golpe | 1 golpe | 1/4 golpe |
+| Peak | 1 golpe | 1 golpe | 1 golpe |
+| Mystic | 4 golpes | 1 golpe | 1 golpe |
 
 - A golpe button changes only its layer, at once, keeping that layer's step on the beat grid. It holds through patterns, movements, glows and cues until another mood is chosen or Escape, which returns all three rows to `1 golpe`.
 - A mood (Shift+Z X C V B N) never changes the BPM; live, it sets colors, so it is a downbeat too. On a cue it waits for the commit like everything else, its golpes included.
@@ -279,6 +279,7 @@ tests/test_golpe.mjs tests for the per-layer golpes: each layer at its own, mood
 tests/test_color_filter.mjs tests for the Color panel math and the old-preset migration
 tests/test_panel_controls.mjs tests for the panel width (clamp, saved width, reset), slider steps and the narrowed ranges
 tests/test_text_overlay.mjs tests for the text overlay's phrases, preset restore, fade, flicker and key 9
+tests/test_moods.mjs tests that each mood leaves its full scene: colors, pattern, movement, glow, the three golpes and the movement and glow easings
 tests/test_defaults.mjs tests that startup, Reset to Defaults, Original and old presets share the tuned base
 tests/test_base_color.mjs tests for the | base: cycle order and skipped colors, Shift+|, Escape, moods, presets, the -1 look
 tests/test_camera_rotation.mjs tests for the camera rotation: order, disabled cameras, unplug and plug, saved order, key 0

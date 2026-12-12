@@ -44,10 +44,11 @@ test('the tuned base values', () => {
     assert.equal(BASE_STATE.bpm, 120);
     assert.deepEqual(MOOD_QUICK.map(({ mood }) => mood), Object.keys(MOODS));
     assert.deepEqual(MOODS.calm, {
-        colors: [1], pattern: 'none', movement: 'wave', glow: 'breathe', golpes: { color: 0.25, movement: 0.5, glow: 0.5 },
+        colors: [1], pattern: 'none', movement: 'wave', glow: 'sweep', golpes: { color: 0.25, movement: 0.5, glow: 1 },
     });
     assert.deepEqual(MOODS.groove, {
-        colors: [1, 3], pattern: 'carousel', movement: 'wave', glow: 'pulse', golpes: { color: 0.5, movement: 1, glow: 1 },
+        colors: [1, 3], pattern: 'carousel', movement: 'wave', glow: 'pulse', golpes: { color: 0.5, movement: 2, glow: 0.5 },
+        easings: { movement: 'linear', glow: ['expDecay', 'step'] },
     });
 });
 

@@ -59,7 +59,7 @@ test('a mood pressed with a cue armed leaves the live state alone until Space', 
     press(app, ...SPACE);
     assert.deepEqual(live(app), {
         colors: MOODS.build.colors, pattern: 'fill', variant: false,
-        movement: 'broken', glow: 'sweep', mood: 'build', bpm: BASE_STATE.bpm,
+        movement: 'expand', glow: 'sweep', mood: 'build', bpm: BASE_STATE.bpm,
     });
     assert.equal(app.sequencer.staging, false);
     assert.equal(app.sequencer.isPlaying, true);
@@ -87,7 +87,7 @@ test('the last mood pressed on a cue wins, and Mood None after it keeps the laye
     press(app, ...SHIFT_Z);
     press(app, ...SPACE);
     assert.equal(app.currentMood, 'calm');
-    assert.deepEqual([app.currentMovement, app.currentGlowMode, app.sequencer.bpm], ['wave', 'breathe', BASE_STATE.bpm]);
+    assert.deepEqual([app.currentMovement, app.currentGlowMode, app.sequencer.bpm], ['wave', 'sweep', BASE_STATE.bpm]);
 
     press(app, ...BACKSPACE);
     press(app, ...SHIFT_C);
@@ -95,7 +95,7 @@ test('the last mood pressed on a cue wins, and Mood None after it keeps the laye
     assert.equal(app.currentMood, 'calm', 'Mood None waits for the commit too');
     press(app, ...SPACE);
     assert.equal(app.currentMood, null);
-    assert.equal(app.currentMovement, 'broken', 'None clears only the highlight');
+    assert.equal(app.currentMovement, 'expand', 'None clears only the highlight');
 });
 
 test('Shift+Z X C V B N play calm, groove, build, tension, peak, mystic; Shift+Z is not None', () => {

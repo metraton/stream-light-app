@@ -108,12 +108,12 @@ test('a movement or glow pressed after a golpe change plays at its layer golpe',
 
 test('every mood sets the three golpes and never the BPM; a cue waits for the commit', () => {
     const expected = {
-        calm: { color: 0.25, movement: 0.5, glow: 0.5 },
-        groove: { color: 0.5, movement: 1, glow: 1 },
-        build: { color: 1, movement: 2, glow: 2 },
-        tension: { color: 1, movement: 4, glow: 2 },
-        peak: { color: 2, movement: 4, glow: 4 },
-        mystic: { color: 0.25, movement: 0.5, glow: 0.25 },
+        calm: { color: 0.25, movement: 0.5, glow: 1 },
+        groove: { color: 0.5, movement: 2, glow: 0.5 },
+        build: { color: 1, movement: 1, glow: 2 },
+        tension: { color: 1, movement: 1, glow: 4 },
+        peak: { color: 1, movement: 1, glow: 1 },
+        mystic: { color: 0.25, movement: 1, glow: 1 },
     };
     for (const { key, mood } of MOOD_QUICK) {
         assert.deepEqual(MOODS[mood].golpes, expected[mood], mood);
@@ -135,7 +135,7 @@ test('every mood sets the three golpes and never the BPM; a cue waits for the co
 
 test('a manual golpe holds through patterns, movements, glows and cues until a mood or Escape', () => {
     const app = stageApp();
-    press(app, 'B', 'KeyB', true);
+    press(app, 'X', 'KeyX', true);
     app.setGolpe('color', 0.25);
     press(app, 't', 'KeyT');
     press(app, 'd', 'KeyD');
@@ -143,7 +143,7 @@ test('a manual golpe holds through patterns, movements, glows and cues until a m
     press(app, 'Backspace', 'Backspace');
     press(app, '3', 'Digit3');
     press(app, ' ', 'Space');
-    assert.deepEqual(app.golpes, { color: 0.25, movement: 4, glow: 4 }, 'held');
+    assert.deepEqual(app.golpes, { color: 0.25, movement: 2, glow: 0.5 }, 'held');
     press(app, 'Z', 'KeyZ', true);
     assert.deepEqual(app.golpes, MOODS.calm.golpes, 'another mood replaces it');
     app.setGolpe('movement', 4);
@@ -234,9 +234,9 @@ test('three golpe rows, Color, Movimiento and Glow, sit right under the BPM with
     assert.equal(app.effectEngine.active.phase.rate, 4);
     assert.deepEqual(app.golpes, { color: 1, movement: 4, glow: 1 });
     assert.deepEqual(active(), ['1 golpe', '1/4 golpe', '1 golpe']);
-    press(app, 'B', 'KeyB', true);
+    press(app, 'X', 'KeyX', true);
     refresh();
-    assert.deepEqual(active(), ['1/2 golpe', '1/4 golpe', '1/4 golpe'], 'Peak lights its golpes');
+    assert.deepEqual(active(), ['2 golpes', '1/2 golpe', '2 golpes'], 'Groove lights its golpes');
 });
 
 test('Sonando ahora names each layer with no rate row; movement and glow keep their easing row', () => {

@@ -407,7 +407,7 @@ test('every mood easing is a panel easing; tension glow plays Pulsada fuerte', a
     for (const [name, mood] of Object.entries(MOODS)) {
         for (const [layer, easing] of Object.entries(mood.easings ?? {})) {
             assert.ok(['movement', 'glow'].includes(layer), `${name} ${layer}`);
-            assert.ok(Object.hasOwn(EASING_MAP, easing), `${name} ${layer} ${easing}`);
+            for (const curve of [easing].flat()) assert.ok(Object.hasOwn(EASING_MAP, curve), `${name} ${layer} ${curve}`);
             assert.ok(EASING_MODES.some(m => sameCurve(m.curve, easing)), `${name} ${layer} ${easing}`);
         }
     }
