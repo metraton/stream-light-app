@@ -117,7 +117,7 @@ export function createTextControls(sectionEl, app) {
         },
     });
     createSlider(sectionEl, {
-        label: 'Espacio entre palabras', min: TEXT_WORD_SPACING.min, max: TEXT_WORD_SPACING.max, decimals: 0,
+        label: 'Espacios', min: TEXT_WORD_SPACING.min, max: TEXT_WORD_SPACING.max, decimals: 0,
         defaultValue: DEFAULTS.text.wordSpacing, value: text.wordSpacing,
         onChange: v => {
             text.wordSpacing = v;

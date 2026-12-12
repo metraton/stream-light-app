@@ -52,6 +52,35 @@ test('the tuned base values', () => {
     });
 });
 
+test('the tuned Texto base: size 260, spacing 52, opacity 28, Amarillo, Neón off, Centro, Fijo', () => {
+    assert.deepEqual(LOADED.text, {
+        phrase: 'STREAM LIGHT', colorMode: 'yellow', customColor: 0xffffff, neon: false,
+        size: 260, wordSpacing: 52, opacity: 28, position: 'center', beat: 'fixed',
+    });
+});
+
+test('a preset keeps its saved text look and ASCII params; an ASCII saved before Caracteres loads Clásico and Quieto', () => {
+    const preset = {
+        glow: { ...DEFAULTS.glow },
+        text: { ...DEFAULTS.text, size: 160, wordSpacing: 0, opacity: 100 },
+        effect: { id: 'ascii', params: { size: 12, gain: 2.5, dim: 0, color: 'white' } },
+    };
+    const storage = memoryStorage({ 'streamlight-preset-ascii-old': JSON.stringify(preset) });
+    globalThis.localStorage = storage;
+    try {
+        assert.equal(loadPreset('ascii-old', new StreamLightApp()), true);
+        assert.deepEqual([CONFIG.text.size, CONFIG.text.wordSpacing, CONFIG.text.opacity], [160, 0, 100]);
+        assert.deepEqual(CONFIG.columnEffects, [{
+            id: 'ascii',
+            params: { size: 12, gain: 2.5, dim: 0, color: 'white', ramp: 'classic', customRamp: '', motion: 'still' },
+        }]);
+    } finally {
+        delete globalThis.localStorage;
+        CONFIG.columnEffects.length = 0;
+        Object.assign(CONFIG.text, DEFAULTS.text);
+    }
+});
+
 test('the render cap starts at the 30 fps of the stream and still cycles 60, Monitor, 30', () => {
     const app = new StreamLightApp();
     assert.equal(app.maxFPS, 30);

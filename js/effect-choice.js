@@ -73,6 +73,8 @@ function restoreParams(def, data) {
         const value = data?.[param.key];
         if (param.options) {
             if (param.options.some(option => option.value === value)) params[param.key] = value;
+        } else if (param.text) {
+            if (typeof value === 'string') params[param.key] = param.normalize(value) ?? def.defaults[param.key];
         } else if (Number.isFinite(value)) {
             params[param.key] = Math.min(param.max, Math.max(param.min, value));
         }

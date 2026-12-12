@@ -110,27 +110,81 @@ const hexToRgb = hex => [((hex >> 16) & 0xff) / 255, ((hex >> 8) & 0xff) / 255, 
 
 // --- ASCII: a glyph atlas sampled per cell ---
 
-/** Glyphs from empty to densest; a cell's leveled luminance picks one. */
-export const ASCII_RAMP = ' .:-=+*#%@';
+/** The Caracteres choices: glyphs ordered from an empty (dark) cell to the densest (light) one. */
+export const ASCII_RAMPS = [
+    { value: 'classic', label: 'Clásico', glyphs: ' .:-=+*#%@' },
+    { value: 'blocks', label: 'Bloques', glyphs: ' ░▒▓█' },
+    { value: 'binary', label: 'Binario', glyphs: ' 01' },
+    { value: 'dots', label: 'Puntos', glyphs: ' ·•●' },
+];
+export const CUSTOM_RAMP = 'custom';
+/** Bounds of a typed ramp, in characters: fewer than 2 cannot draw a gradient, and past 16 the glyphs at a 10 px cell stop being told apart. */
+export const CUSTOM_RAMP_LENGTH = { min: 2, max: 16 };
 
-/** Rec. 601 luma, the weighting the shader's LUMA constant uses. */
-export const LUMA_WEIGHTS = [0.299, 0.587, 0.114];
+/** A typed ramp without control characters and repeats, cut to the max length; null when shorter than the min or not text. */
+export function normalizeCustomRamp(text) {
+    if (typeof text !== 'string') return null;
+    const glyphs = [...new Set([...text].filter(ch => !/\p{Cc}/u.test(ch)))].slice(0, CUSTOM_RAMP_LENGTH.max);
+    return glyphs.length >= CUSTOM_RAMP_LENGTH.min ? glyphs.join('') : null;
+}
+
+/** The glyphs `params` draws with; a custom ramp too short to draw falls back to the first ramp. */
+export function asciiGlyphs(params) {
+    if (params.ramp === CUSTOM_RAMP) {
+        const custom = normalizeCustomRamp(params.customRamp);
+        if (custom) return [...custom];
+    }
+    return [...(ASCII_RAMPS.find(r => r.value === params.ramp) ?? ASCII_RAMPS[0]).glyphs];
+}
+
+/** A cell's brightness, its strongest channel: unlike luma it spans 0-1 on a sprite tinted any column color. */
+export function cellBrightness([r, g, b]) {
+    return Math.min(1, Math.max(0, r, g, b));
+}
 
 /**
- * Luminance after the gain curve 1 - (1 - luma)^gain: 0 and 1 stay fixed,
+ * Brightness after the gain curve 1 - (1 - value)^gain: 0 and 1 stay fixed,
  * gain 1 is the identity, and a higher gain lifts dark cells so a dimly lit
  * scene still reaches the dense end of the ramp. ASCII_FRAGMENT's `level`
  * computes the same curve and must change with it.
  */
-export function asciiLevel(luma, gain) {
-    const clamped = Math.min(1, Math.max(0, luma));
+export function asciiLevel(value, gain) {
+    const clamped = Math.min(1, Math.max(0, value));
     return 1 - (1 - clamped) ** gain;
 }
 
-/** The ramp position for a leveled luminance; ASCII_FRAGMENT's `glyph` mirrors it. */
+/** The ramp position for a leveled brightness; ASCII_FRAGMENT's `glyph` mirrors it. */
 export function glyphIndex(level, glyphCount) {
     return Math.min(Math.floor(level * glyphCount), glyphCount - 1);
 }
+
+/** Lluvia's drop in cell column `column` at `beat` (head row, trail and period in rows), as ASCII_FRAGMENT computes it. */
+export function rainDrop(column, beat) {
+    const speed = RAIN_MIN_SPEED + RAIN_SPEED_RANGE * rainHash(column, 1);
+    const trail = RAIN_MIN_TRAIL + RAIN_TRAIL_RANGE * rainHash(column, 2);
+    const period = trail + RAIN_GAP;
+    const head = beat * speed + rainHash(column, 3) * period;
+    return { head, trail, period };
+}
+
+/** Trail strength 0-1 of row `row` under `drop`: 1 at the head, fading to 0 at the trail's end, 0 between drops. */
+export function rainTrail(row, { head, trail, period }) {
+    const behind = (((head - row) % period) + period) % period;
+    return behind < trail ? 1 - behind / trail : 0;
+}
+
+/** A deterministic 0-1 value per column and salt; RAIN_HASH in ASCII_FRAGMENT computes the same. */
+export function rainHash(column, salt) {
+    const x = Math.sin(column * 12.9898 + salt * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+}
+
+const RAIN_MIN_SPEED = 3;
+const RAIN_SPEED_RANGE = 6;
+const RAIN_MIN_TRAIL = 8;
+const RAIN_TRAIL_RANGE = 14;
+const RAIN_GAP = 10;
+const RAIN_FLOOR = 0.18;
 
 // Cells are taller than wide, like a monospace character box.
 const CELL_ASPECT = 1.6;
@@ -138,27 +192,29 @@ const ATLAS_GLYPH_WIDTH = 48;
 const ATLAS_GLYPH_HEIGHT = Math.round(ATLAS_GLYPH_WIDTH * CELL_ASPECT);
 const COLOR_MODE = { column: 0, white: 0, original: 1 };
 
-let asciiAtlas;
+const atlases = new Map();
 
-/** The ramp drawn once, white bold monospace on transparent, one glyph box per ramp entry, shared by every column. */
-function asciiAtlasSource() {
-    if (asciiAtlas) return asciiAtlas;
+/** `glyphs` drawn once, white bold monospace on transparent, one glyph box each; shared by every column using that ramp. */
+function asciiAtlasSource(glyphs) {
+    const key = glyphs.join('');
+    if (atlases.has(key)) return atlases.get(key);
     const canvas = document.createElement('canvas');
-    canvas.width = ATLAS_GLYPH_WIDTH * ASCII_RAMP.length;
+    canvas.width = ATLAS_GLYPH_WIDTH * glyphs.length;
     canvas.height = ATLAS_GLYPH_HEIGHT;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold ${Math.round(ATLAS_GLYPH_HEIGHT * 0.78)}px ui-monospace, Menlo, Consolas, "Courier New", monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    [...ASCII_RAMP].forEach((glyph, i) => {
+    glyphs.forEach((glyph, i) => {
         ctx.fillText(glyph, (i + 0.5) * ATLAS_GLYPH_WIDTH, ATLAS_GLYPH_HEIGHT / 2);
     });
-    asciiAtlas = new PIXI.CanvasSource({ resource: canvas, scaleMode: 'linear', autoGenerateMipmaps: true });
-    return asciiAtlas;
+    const source = new PIXI.CanvasSource({ resource: canvas, scaleMode: 'linear', autoGenerateMipmaps: true });
+    atlases.set(key, source);
+    return source;
 }
 
-// One pass: each cell samples the source at its center, levels the luma,
+// One pass: each cell samples the source at its center, levels its brightness,
 // picks a ramp glyph and stamps it from the atlas over the dimmed source.
 // textureGrad keeps the atlas mip level steady across cell edges, where the
 // glyph column jumps; it needs GLSL ES 3.00, hence the #version line.
@@ -177,38 +233,59 @@ uniform float uDim;
 uniform float uGlyphCount;
 uniform float uColorMode;
 uniform vec3 uColor;
+uniform float uRain;
+uniform float uBeat;
 
-const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+float rainHash(float column, float salt)
+{
+    float x = sin(column * 12.9898 + salt * 78.233) * 43758.5453;
+    return x - floor(x);
+}
 
 void main(void)
 {
     vec4 source = texture(uTexture, vTextureCoord);
     vec2 pixel = vTextureCoord * uInputSize.xy;
-    vec2 cellOrigin = floor(pixel / uCell) * uCell;
+    vec2 cellIndex = floor(pixel / uCell);
+    vec2 cellOrigin = cellIndex * uCell;
     vec2 cellCenter = clamp((cellOrigin + 0.5 * uCell) * uInputSize.zw, uInputClamp.xy, uInputClamp.zw);
     vec4 cell = texture(uTexture, cellCenter);
 
-    float luma = clamp(dot(cell.rgb, LUMA), 0.0, 1.0);
-    float level = 1.0 - pow(1.0 - luma, uGain);
+    float brightness = clamp(max(cell.r, max(cell.g, cell.b)), 0.0, 1.0);
+    float level = 1.0 - pow(1.0 - brightness, uGain);
     float glyph = min(floor(level * uGlyphCount), uGlyphCount - 1.0);
+
+    float strength = 1.0;
+    float head = 0.0;
+    if (uRain > 0.5) {
+        float speed = ${RAIN_MIN_SPEED.toFixed(1)} + ${RAIN_SPEED_RANGE.toFixed(1)} * rainHash(cellIndex.x, 1.0);
+        float trail = ${RAIN_MIN_TRAIL.toFixed(1)} + ${RAIN_TRAIL_RANGE.toFixed(1)} * rainHash(cellIndex.x, 2.0);
+        float period = trail + ${RAIN_GAP.toFixed(1)};
+        float headRow = uBeat * speed + rainHash(cellIndex.x, 3.0) * period;
+        float behind = mod(headRow - cellIndex.y, period);
+        float fade = behind < trail ? 1.0 - behind / trail : 0.0;
+        strength = ${RAIN_FLOOR.toFixed(2)} + ${(1 - RAIN_FLOOR).toFixed(2)} * fade;
+        head = step(trail - 1.0, trail - behind) * step(0.02, level);
+        if (head > 0.5) glyph = max(glyph, floor(mix(uGlyphCount * 0.5, uGlyphCount - 0.01, rainHash(cellIndex.y, mod(floor(headRow), 97.0)))));
+    }
 
     vec2 inCell = (pixel - cellOrigin) / uCell;
     vec2 atlasUv = vec2((glyph + inCell.x) / uGlyphCount, inCell.y);
     float ink = textureGrad(uAtlas, atlasUv, vec2(1.0 / (uCell.x * uGlyphCount), 0.0), vec2(0.0, 1.0 / uCell.y)).a;
 
-    vec3 original = clamp(cell.rgb * (level / max(luma, 0.001)), 0.0, 1.0);
-    vec3 inkColor = uColorMode > 0.5 ? original : uColor;
-    vec3 color = mix(source.rgb * uDim, inkColor, ink);
+    vec3 original = clamp(cell.rgb * (level / max(brightness, 0.001)), 0.0, 1.0);
+    vec3 inkColor = mix(uColorMode > 0.5 ? original : uColor, vec3(1.0), 0.7 * head);
+    vec3 color = mix(source.rgb * uDim, inkColor, ink * strength);
     finalColor = vec4(color * source.a, source.a);
 }
 `;
 
-// A 12px cell gives ~30 glyphs across a 1080p column, small enough to read as
+// A 10px cell gives ~36 glyphs across a 1080p column, small enough to read as
 // text and large enough to survive stream compression.
 const ascii = {
     id: 'ascii',
     label: 'ASCII',
-    defaults: { size: 12, gain: 2.5, dim: 0, color: 'column' },
+    defaults: { size: 10, gain: 1.8, dim: 1, color: 'column', ramp: 'classic', customRamp: '', motion: 'still' },
     params: [
         { key: 'size', label: 'Celda', min: 6, max: 24, decimals: 0 },
         { key: 'gain', label: 'Contraste', min: 1, max: 4, decimals: 1 },
@@ -222,30 +299,59 @@ const ascii = {
                 { value: 'original', label: 'Original' },
             ],
         },
+        {
+            key: 'ramp',
+            label: 'Caracteres',
+            options: [...ASCII_RAMPS.map(({ value, label }) => ({ value, label })), { value: CUSTOM_RAMP, label: 'Propios' }],
+        },
+        {
+            key: 'customRamp',
+            label: 'Propios (oscuro → claro)',
+            text: true,
+            maxLength: CUSTOM_RAMP_LENGTH.max,
+            normalize: normalizeCustomRamp,
+            shownWhen: { ramp: CUSTOM_RAMP },
+        },
+        {
+            key: 'motion',
+            label: 'Movimiento',
+            options: [{ value: 'still', label: 'Quieto' }, { value: 'rain', label: 'Lluvia' }],
+        },
     ],
     create(params, context) {
+        const glyphs = asciiGlyphs(params);
         const filter = glFilter('ascii-atlas-filter', ASCII_FRAGMENT, {
             asciiUniforms: {
                 uCell: { value: new Float32Array(2), type: 'vec2<f32>' },
                 uGain: { value: params.gain, type: 'f32' },
                 uDim: { value: params.dim, type: 'f32' },
-                uGlyphCount: { value: ASCII_RAMP.length, type: 'f32' },
+                uGlyphCount: { value: glyphs.length, type: 'f32' },
                 uColorMode: { value: 0, type: 'f32' },
                 uColor: { value: new Float32Array(3), type: 'vec3<f32>' },
+                uRain: { value: 0, type: 'f32' },
+                uBeat: { value: 0, type: 'f32' },
             },
-            uAtlas: asciiAtlasSource(),
+            uAtlas: asciiAtlasSource(glyphs),
         });
         ascii.update(filter, params, context);
         return filter;
     },
     update(filter, params, context) {
+        const glyphs = asciiGlyphs(params);
         const uniforms = filter.resources.asciiUniforms.uniforms;
         uniforms.uCell.set([params.size, params.size * CELL_ASPECT]);
         uniforms.uGain = params.gain;
         uniforms.uDim = params.dim;
+        uniforms.uGlyphCount = glyphs.length;
         uniforms.uColorMode = COLOR_MODE[params.color];
+        uniforms.uRain = params.motion === 'rain' ? 1 : 0;
         const color = params.color === 'column' && context.color !== null ? context.color : WHITE;
         uniforms.uColor.set(hexToRgb(color));
+        filter.resources.uAtlas = asciiAtlasSource(glyphs);
+    },
+    animates: params => params.motion === 'rain',
+    tick(filter, params, { beatPhase, beatIndex }) {
+        filter.resources.asciiUniforms.uniforms.uBeat = beatIndex + beatPhase;
     },
 };
 
@@ -384,9 +490,10 @@ export function beatEnvelope(beatPhase) {
     return (1 - phase) ** 3;
 }
 
-/** Whether effect `effect` with `params` needs tick() every frame. */
+/** Whether effect `effect` with `params` needs tick() every frame: its own `animates(params)`, else a `sync` other than Fijo. */
 export function runsOnBeat(effect, params) {
-    return effect.tick !== undefined && params.sync !== FIXED;
+    if (effect.tick === undefined) return false;
+    return effect.animates ? effect.animates(params) : params.sync !== FIXED;
 }
 
 // --- RGB split ---

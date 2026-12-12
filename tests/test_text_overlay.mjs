@@ -82,38 +82,59 @@ test('corrupt stored phrases fall back to the seeds; invalid and duplicate entri
         assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: text })), SEED_PHRASES, text);
     }
     const stored = JSON.stringify(['A', ' a ', '', 7, 'z'.repeat(MAX_PHRASE_LENGTH + 1), 'B']);
-    assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: stored })), ['STREAM LIGHT', 'A', 'B']);
+    assert.deepEqual(loadPhrases(memoryStorage({ [PHRASES_KEY]: stored })), ['STREAM LIGHT', 'ALTR.EG0', 'A', 'B']);
 });
 
-test('STREAM LIGHT is the default phrase on a fresh start: first seed and the phrase shown', () => {
-    assert.deepEqual(SEED_PHRASES, ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT']);
+test('STREAM LIGHT is the default phrase on a fresh start: first seed and the phrase shown; ALTR.EG0 is second', () => {
+    assert.deepEqual(SEED_PHRASES, ['STREAM LIGHT', 'ALTR.EG0', 'FLASH LIGHT', 'CANDLE LIGHT']);
     assert.equal(defaultTextSettings().phrase, 'STREAM LIGHT');
     assert.equal(restoreTextSettings(undefined).phrase, 'STREAM LIGHT');
-    assert.equal(loadPhrases(memoryStorage())[0], 'STREAM LIGHT');
+    assert.deepEqual(loadPhrases(memoryStorage()).slice(0, 2), ['STREAM LIGHT', 'ALTR.EG0']);
 });
 
-test('an existing list is moved to lead with STREAM LIGHT once, keeping its phrases and no duplicate', () => {
+test('a list from before any seed migration leads with STREAM LIGHT then ALTR.EG0, once, with no duplicate', () => {
     const lacking = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['FLASH LIGHT', 'ENCORE']) });
-    assert.deepEqual(loadPhrases(lacking), ['STREAM LIGHT', 'FLASH LIGHT', 'ENCORE'], 'added first to a list without it');
-    assert.deepEqual(loadPhrases(lacking), ['STREAM LIGHT', 'FLASH LIGHT', 'ENCORE'], 'not duplicated on reload');
+    const migrated = ['STREAM LIGHT', 'ALTR.EG0', 'FLASH LIGHT', 'ENCORE'];
+    assert.deepEqual(loadPhrases(lacking), migrated, 'both added to a list without them');
+    assert.deepEqual(loadPhrases(lacking), migrated, 'not duplicated on reload');
 
     const holding = memoryStorage({
         [PHRASES_KEY]: JSON.stringify(['FLASH LIGHT', 'CANDLE LIGHT', 'STREAM LIGHT']),
         'streamlight-text-phrases-seeded': '3',
     });
-    assert.deepEqual(loadPhrases(holding), ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT'], 'moved to the front, one copy');
-    assert.deepEqual(JSON.parse(holding.getItem(PHRASES_KEY)), ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT'], 'saved migrated');
+    const holdingMigrated = ['STREAM LIGHT', 'ALTR.EG0', 'FLASH LIGHT', 'CANDLE LIGHT'];
+    assert.deepEqual(loadPhrases(holding), holdingMigrated, 'moved to the front, one copy');
+    assert.deepEqual(JSON.parse(holding.getItem(PHRASES_KEY)), holdingMigrated, 'saved migrated');
 
-    const otherCase = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['B', 'stream light']) });
-    assert.deepEqual(loadPhrases(otherCase), ['STREAM LIGHT', 'B'], 'a copy in another case is not kept twice');
+    const otherCase = memoryStorage({ [PHRASES_KEY]: JSON.stringify(['B', 'altr.eg0', 'stream light']) });
+    assert.deepEqual(loadPhrases(otherCase), ['STREAM LIGHT', 'ALTR.EG0', 'B'], 'a copy in another case is not kept twice');
 
     savePhrases(removePhrase(loadPhrases(lacking), 'STREAM LIGHT'), lacking);
-    assert.deepEqual(loadPhrases(lacking), ['FLASH LIGHT', 'ENCORE'], 'a deletion after the move holds');
-    assert.equal(lacking.getItem(PHRASES_VERSION_KEY), '1');
+    assert.deepEqual(loadPhrases(lacking), ['ALTR.EG0', 'FLASH LIGHT', 'ENCORE'], 'a deletion after the move holds');
+    assert.equal(lacking.getItem(PHRASES_VERSION_KEY), '2');
 
     const fresh = memoryStorage();
     savePhrases(removePhrase(loadPhrases(fresh), 'STREAM LIGHT'), fresh);
-    assert.deepEqual(loadPhrases(fresh), ['FLASH LIGHT', 'CANDLE LIGHT'], 'a new user deleting it keeps it deleted');
+    assert.deepEqual(loadPhrases(fresh), ['ALTR.EG0', 'FLASH LIGHT', 'CANDLE LIGHT'], 'a new user deleting it keeps it deleted');
+});
+
+test('ALTR.EG0 joins a list already migrated for STREAM LIGHT once, second, and a later delete sticks', () => {
+    const v1 = (phrases) => memoryStorage({ [PHRASES_KEY]: JSON.stringify(phrases), [PHRASES_VERSION_KEY]: '1' });
+
+    const withoutStream = v1(['FLASH LIGHT', 'ENCORE']);
+    assert.deepEqual(loadPhrases(withoutStream), ['FLASH LIGHT', 'ALTR.EG0', 'ENCORE'],
+        'a STREAM LIGHT deleted after version 1 is not brought back');
+
+    const holding = v1(['STREAM LIGHT', 'ENCORE', 'ALTR.EG0']);
+    assert.deepEqual(loadPhrases(holding), ['STREAM LIGHT', 'ALTR.EG0', 'ENCORE'], 'moved to second, one copy');
+
+    const empty = v1([]);
+    assert.deepEqual(loadPhrases(empty), ['ALTR.EG0'], 'an emptied list gains it once');
+
+    const kept = v1(['STREAM LIGHT', 'FLASH LIGHT']);
+    savePhrases(removePhrase(loadPhrases(kept), 'ALTR.EG0'), kept);
+    assert.deepEqual(loadPhrases(kept), ['STREAM LIGHT', 'FLASH LIGHT'], 'deleting it after the migration holds');
+    assert.deepEqual(loadPhrases(kept), ['STREAM LIGHT', 'FLASH LIGHT']);
 });
 
 test('a double space survives from the typed phrase to the saved list and the drawn canvas', () => {
@@ -127,8 +148,16 @@ test('a double space survives from the typed phrase to the saved list and the dr
     assert.deepEqual(ctx.stroked, [typed, typed], 'both outline strokes draw the two spaces');
 });
 
-test('word spacing defaults to the font own space, adds a share of the size to each space, and reaches the canvas', () => {
-    assert.equal(defaultTextSettings().wordSpacing, 0);
+test('the Texto factory defaults: size 260 of 80-360, spacing 52, opacity 28, Amarillo, Neón off, Centro, Fijo', () => {
+    const defaults = defaultTextSettings();
+    assert.deepEqual(
+        [defaults.size, defaults.wordSpacing, defaults.opacity, defaults.colorMode, defaults.neon, defaults.position, defaults.beat],
+        [260, 52, 28, 'yellow', false, 'center', 'fixed']);
+    assert.deepEqual([TEXT_SIZE.min, TEXT_SIZE.max], [80, 360]);
+    assert.ok(defaults.size < TEXT_SIZE.max, 'the default size is not pinned at the slider end');
+});
+
+test('word spacing adds a share of the size to each space and reaches the canvas', () => {
     assert.equal(wordSpacingPx(160, 0), 0);
     assert.equal(wordSpacingPx(160, 50), 80);
     assert.equal(withFakeCanvas(() => drawDoubleOutline('A B', 160, 0)).wordSpacing, '0px');
@@ -156,7 +185,6 @@ function tickedOverlay(settings) {
 }
 
 test('the text opacity scales the faded-in text and its glow; 100% is fully lit', () => {
-    assert.equal(defaultTextSettings().opacity, 100);
     assert.equal(tickedOverlay({ opacity: 50 }).container.alpha, 0.5);
     assert.equal(tickedOverlay({ opacity: 100 }).container.alpha, 1);
 });
@@ -226,8 +254,11 @@ test('the text has no band: settings carry none, and stored band fields load and
     assert.deepEqual(restoreTextSettings({ band: true, bandOpacity: 0.8, size: 200 }), { ...defaultTextSettings(), size: 200 });
 });
 
-test('a stored size outside the narrowed slider range loads clamped, not reset', () => {
-    assert.equal(restoreTextSettings({ size: 320 }).size, TEXT_SIZE.max);
+test('a stored size outside the slider range loads clamped, not reset; a preset keeps its own look', () => {
+    assert.equal(restoreTextSettings({ size: 420 }).size, TEXT_SIZE.max);
+    assert.equal(restoreTextSettings({ size: 320 }).size, 320);
+    assert.deepEqual(restoreTextSettings({ size: 160, wordSpacing: 0, opacity: 100 }),
+        { ...defaultTextSettings(), size: 160, wordSpacing: 0, opacity: 100 }, 'a preset saved with the old defaults keeps them');
     assert.equal(restoreTextSettings({ size: 60 }).size, TEXT_SIZE.min);
 });
 
@@ -243,9 +274,9 @@ test('the Texto section has no Banda button, a Neón toggle, text-only spacing a
         assert.equal(words.includes('Neón'), true);
         assert.equal(words.includes('Color de columna'), false);
         const sliderLabels = section.querySelectorAll('.slider-row').map(row => row.children[0].textContent);
-        assert.deepEqual(sliderLabels, ['Tamaño', 'Espacio entre palabras', 'Opacidad']);
+        assert.deepEqual(sliderLabels, ['Tamaño', 'Espacios', 'Opacidad']);
         const chips = section.querySelectorAll('.phrase-chip').map(chip => chip.children[0].textContent);
-        assert.deepEqual(chips, ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT']);
+        assert.deepEqual(chips, ['STREAM LIGHT', 'ALTR.EG0', 'FLASH LIGHT', 'CANDLE LIGHT']);
     } finally {
         delete globalThis.localStorage;
     }

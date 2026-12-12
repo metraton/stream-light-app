@@ -9,22 +9,27 @@ export const TEXT_FONT_WEIGHT = 600;
 
 export const MAX_PHRASE_LENGTH = 40;
 export const PHRASES_KEY = 'streamlight-text-phrases';
-export const SEED_PHRASES = ['STREAM LIGHT', 'FLASH LIGHT', 'CANDLE LIGHT'];
+export const SEED_PHRASES = ['STREAM LIGHT', 'ALTR.EG0', 'FLASH LIGHT', 'CANDLE LIGHT'];
 export const DEFAULT_PHRASE = SEED_PHRASES[0];
-/** Set once a stored list has been moved to lead with DEFAULT_PHRASE, so a later deletion holds. */
+/** The seeds a stored list gains once, each at its seed position, by the version that added it; a later deletion holds. */
+const SEED_MIGRATIONS = [
+    { version: 1, phrase: DEFAULT_PHRASE, index: 0 },
+    { version: 2, phrase: 'ALTR.EG0', index: 1 },
+];
+/** The last SEED_MIGRATIONS version a stored list went through. */
 export const PHRASES_VERSION_KEY = 'streamlight-text-phrases-version';
-const PHRASES_VERSION = 1;
+const PHRASES_VERSION = SEED_MIGRATIONS.at(-1).version;
 
 export const YELLOW = 0xE4FFA0;
 export const WHITE = 0xFFFFFF;
 export const TEXT_COLOR_MODES = ['yellow', 'white', 'custom'];
 export const TEXT_POSITIONS = ['center', 'top', 'bottom'];
 export const TEXT_BEAT_MODES = ['fixed', 'pulse', 'flicker'];
-export const TEXT_SIZE = { min: 80, max: 260, default: 160 };
+export const TEXT_SIZE = { min: 80, max: 360, default: 260 };
 /** Extra width of each space, in percent of the font size; 0 is the font's own space. */
-export const TEXT_WORD_SPACING = { min: 0, max: 100, default: 0 };
+export const TEXT_WORD_SPACING = { min: 0, max: 100, default: 52 };
 /** Opacity of the letters and their glow, in percent. */
-export const TEXT_OPACITY = { min: 0, max: 100, default: 100 };
+export const TEXT_OPACITY = { min: 0, max: 100, default: 28 };
 
 const clampTo = (value, { min, max }) => Math.min(max, Math.max(min, value));
 
@@ -107,17 +112,25 @@ function readStoredPhrases(storage) {
     }
 }
 
-/** The saved phrases; the seeds when nothing was ever saved. A list stored before
- *  PHRASES_VERSION is moved, once, to lead with DEFAULT_PHRASE (added when missing,
- *  never duplicated); after that the list loads as saved, so a deletion holds. */
+function placePhrase(phrases, phrase, index) {
+    const rest = removePhrase(phrases, phrase);
+    return [...rest.slice(0, index), phrase, ...rest.slice(index)];
+}
+
+/** The saved phrases; the seeds when nothing was ever saved. Each SEED_MIGRATIONS entry newer than
+ *  the stored version places its seed once (added or moved, never duplicated); after that the
+ *  list loads as saved, so a deletion holds. */
 export function loadPhrases(storage = localStorage) {
-    const migrated = Number(storage.getItem(PHRASES_VERSION_KEY)) >= PHRASES_VERSION;
+    const version = Number(storage.getItem(PHRASES_VERSION_KEY)) || 0;
     storage.setItem(PHRASES_VERSION_KEY, String(PHRASES_VERSION));
     const stored = readStoredPhrases(storage);
     if (stored === null) return [...SEED_PHRASES];
-    if (migrated) return stored.reduce(addPhrase, []);
-    const phrases = stored.reduce(addPhrase, [DEFAULT_PHRASE]);
-    savePhrases(phrases, storage);
+    const pending = SEED_MIGRATIONS.filter(migration => migration.version > version);
+    const phrases = pending.reduce(
+        (list, { phrase, index }) => placePhrase(list, phrase, index),
+        stored.reduce(addPhrase, []),
+    );
+    if (pending.length > 0) savePhrases(phrases, storage);
     return phrases;
 }
 
