@@ -113,7 +113,7 @@ test('< is Mood None: it clears only the highlight, live and on a cue', () => {
     press(app, ...SHIFT_X);
     press(app, ...LESS_THAN);
     assert.equal(app.currentMood, null);
-    assert.equal(app.currentMovement, 'wave', 'the layers keep playing');
+    assert.equal(app.currentMovement, 'equalizer', 'the layers keep playing');
 });
 
 test('groove goes through the cue: staged on Backspace, live on Space', () => {
@@ -121,13 +121,13 @@ test('groove goes through the cue: staged on Backspace, live on Space', () => {
     press(app, ...BACKSPACE);
     press(app, ...SHIFT_X);
     assert.deepEqual(live(app), BASE_LIVE);
-    assert.deepEqual(app.sequencer.pendingColors, [1, 3]);
+    assert.deepEqual(app.sequencer.pendingColors, [1, 3, 4]);
     assert.equal(app.sequencer.pendingPattern, 'carousel');
 
     press(app, ...SPACE);
     assert.deepEqual(live(app), {
-        colors: [1, 3], pattern: 'carousel', variant: false,
-        movement: 'wave', glow: 'pulse', mood: 'groove', bpm: 120,
+        colors: [1, 3, 4], pattern: 'carousel', variant: false,
+        movement: 'equalizer', glow: 'pulse', mood: 'groove', bpm: 120,
     });
 });
 

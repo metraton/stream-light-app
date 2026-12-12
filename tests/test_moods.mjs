@@ -38,8 +38,8 @@ const EXPECTED = {
         easings: { movement: 'Suave', glow: 'Suave' },
     },
     groove: {
-        colors: [1, 3], pattern: 'carousel', movement: 'wave', glow: 'pulse',
-        golpes: { color: 0.5, movement: 2, glow: 0.5 },
+        colors: [1, 3, 4], pattern: 'carousel', movement: 'equalizer', glow: 'pulse',
+        golpes: { color: 0.5, movement: 4, glow: 0.5 },
         easings: { movement: 'Suave', glow: 'Destello' },
     },
     build: {

@@ -113,7 +113,7 @@ A mood sets the three golpes and never the BPM:
 | Mood | Color | Movimiento | Glow |
 |------|-------|------------|------|
 | Calm | 4 golpes | 2 golpes | 1 golpe |
-| Groove | 2 golpes | 1/2 golpe | 2 golpes |
+| Groove | 2 golpes | 1/4 golpe | 2 golpes |
 | Build | 1 golpe | 1 golpe | 1/2 golpe |
 | Tension | 1 golpe | 1 golpe | 1/4 golpe |
 | Peak | 1 golpe | 1 golpe | 1 golpe |

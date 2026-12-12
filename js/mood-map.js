@@ -24,8 +24,8 @@ export const BASE_STATE = Object.freeze({
 export const MOODS = {
     calm:    { colors: [1],             pattern: 'none',     movement: 'wave',      glow: 'sweep',
                golpes: { color: 0.25, movement: 0.5, glow: 1 } },
-    groove:  { colors: [1, 3],          pattern: 'carousel', movement: 'wave',      glow: 'pulse',
-               golpes: { color: 0.5, movement: 2, glow: 0.5 },
+    groove:  { colors: [1, 3, 4],       pattern: 'carousel', movement: 'equalizer', glow: 'pulse',
+               golpes: { color: 0.5, movement: 4, glow: 0.5 },
                easings: { movement: 'linear', glow: ['expDecay', 'step'] } },
     build:   { colors: [2, 0],          pattern: 'fill',     movement: 'expand',    glow: 'sweep',
                golpes: { color: 1, movement: 1, glow: 2 } },
