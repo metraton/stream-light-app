@@ -112,20 +112,20 @@ export async function showsLiveVideo(videoElement, {
     return false;
 }
 
-/** Opens camera `deviceId` as a stage feed; rejects with NoVideoError, stream released, when it shows no image in time. */
-export async function setupWebcam(deviceId) {
+/** Opens camera `deviceId` as a stage feed near `size`; rejects with NoVideoError, stream released, when it shows no image in time. */
+export async function setupWebcam(deviceId, size = { width: 1280, height: 720 }) {
     const videoElement = document.createElement('video');
     videoElement.autoplay = true;
     videoElement.playsInline = true;
     videoElement.muted = true;
 
     // Only deviceId and the 30 fps ceiling are hard; size and rate stay `ideal` so
-    // cameras without an exact 720p30 mode (Iriun, StreamCam) still open.
+    // cameras without an exact mode at that size (Iriun, StreamCam) still open.
     const constraints = {
         video: {
             deviceId: { exact: deviceId },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: size.width },
+            height: { ideal: size.height },
             aspectRatio: { ideal: 16 / 9 },
             frameRate: { ideal: 30, max: 30 },
         }

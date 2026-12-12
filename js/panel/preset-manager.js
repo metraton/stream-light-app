@@ -12,7 +12,7 @@ import { CONFIG, DEFAULTS } from '../config.js';
 import { restoreColorFilter, migrateLegacyFilters } from '../color-filter.js';
 import { activeEffect, clearEffect, loadEffect, presetEffect, restoreEffect } from '../effect-choice.js';
 import { restoreTextSettings } from '../overlay-text.js';
-import { activeLayoutDefault, clampLayoutFields } from '../layout-default.js';
+import { activeLayoutDefault, clampLayoutFields, restoreVertical } from '../layout-default.js';
 import { clampGlowLook } from './glow-controls.js';
 import { BASE_CAMERA } from '../base-color.js';
 
@@ -28,6 +28,7 @@ export function savePreset(name, app) {
             zoom: CONFIG.columns.zoom,
             spread: CONFIG.columns.spread,
         },
+        vertical: restoreVertical(CONFIG.vertical),
         colorFilter: restoreColorFilter(CONFIG.colorFilter),
         effect: restoreEffect(activeEffect(CONFIG)),
         glow: { ...CONFIG.glow },
@@ -53,6 +54,7 @@ export function loadPreset(name, app) {
         if (data.columns) {
             Object.assign(CONFIG.columns, clampLayoutFields(data.columns));
         }
+        Object.assign(CONFIG.vertical, restoreVertical(data.vertical));
         if (data.colorFilter) {
             Object.assign(CONFIG.colorFilter, restoreColorFilter(data.colorFilter));
         } else if (data.filters) {
@@ -95,6 +97,7 @@ export function resetToDefaults(app, storage = localStorage) {
     const { rotationSteps } = CONFIG.columns;
     Object.assign(CONFIG.colors, DEFAULTS.colors);
     Object.assign(CONFIG.columns, DEFAULTS.columns, activeLayoutDefault(storage), { rotationSteps });
+    Object.assign(CONFIG.vertical, DEFAULTS.vertical);
     Object.assign(CONFIG.colorFilter, restoreColorFilter(DEFAULTS.colorFilter));
     clearEffect(CONFIG);
     Object.assign(CONFIG.glow, DEFAULTS.glow);
@@ -106,7 +109,7 @@ export function resetToDefaults(app, storage = localStorage) {
 /** Redraw everything a preset or reset changed, keeping the text overlay above the screen layer. */
 function applyLoadedState(app) {
     app.columnManager.rebuild();
-    app.columnManager.screenLayer.apply();
+    app.applyScreenEffects();
     app.reapplyColors();
     if (app.overlay) {
         app.overlay.refresh();

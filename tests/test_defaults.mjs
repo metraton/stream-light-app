@@ -10,7 +10,7 @@ import { BASE_STATE, MOODS, MOOD_QUICK } from '../js/mood-map.js';
 import { StreamLightApp } from '../js/app.js';
 import { resetToDefaults, loadPreset } from '../js/panel/preset-manager.js';
 
-const BASE_FIELDS = ['colors', 'columns', 'colorFilter', 'glow', 'text'];
+const BASE_FIELDS = ['colors', 'columns', 'vertical', 'colorFilter', 'glow', 'text'];
 
 function baseOf(config) {
     return structuredClone(Object.fromEntries(BASE_FIELDS.map(key => [key, config[key]])));

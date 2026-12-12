@@ -12,6 +12,20 @@ export const LAYOUT_DEFS = [
     { key: 'spread', label: 'Spread', min: 0.7, max: 1.3, decimals: 2 },
 ];
 
+/** The Vertical framing sliders (CONFIG.vertical, saved in presets); their ranges bound a stored framing too. */
+export const VERTICAL_DEFS = [
+    { key: 'zoom', label: 'Zoom', min: 1, max: 2, decimals: 2 },
+    { key: 'panX', label: 'Pan X', min: -1, max: 1, decimals: 2 },
+    { key: 'panY', label: 'Pan Y', min: -1, max: 1, decimals: 2 },
+];
+
+/** A stored vertical framing with each field clamped to its slider range; a missing or non-numeric field takes the factory value. */
+export function restoreVertical(saved) {
+    return Object.fromEntries(VERTICAL_DEFS.map(({ key, min, max }) => [
+        key, Number.isFinite(saved?.[key]) ? Math.min(max, Math.max(min, saved[key])) : DEFAULTS.vertical[key],
+    ]));
+}
+
 export const LAYOUT_DEFAULT_KEY = 'streamlight-layout-default';
 
 /** The layout fields of a columns object such as CONFIG.columns. */

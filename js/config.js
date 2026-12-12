@@ -19,6 +19,8 @@ export const CONFIG = {
         zoom: 1.0,
         spread: 1.0,
     },
+    // The portrait view's camera framing (stage-layout.js computeStripeLayout): zoom over cover, pans in -1..1.
+    vertical: { zoom: 1.0, panX: 0, panY: 0 },
     colors: {
         YELLOW: 0xFFFF00,
         BLUE:   0x55AAFF,
@@ -49,6 +51,7 @@ export const CONFIG = {
 export const DEFAULTS = {
     colors: deepClone(CONFIG.colors),
     columns: deepClone(CONFIG.columns),
+    vertical: deepClone(CONFIG.vertical),
     colorFilter: deepClone(CONFIG.colorFilter),
     glow: deepClone(CONFIG.glow),
     text: deepClone(CONFIG.text),

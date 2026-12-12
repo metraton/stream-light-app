@@ -10,9 +10,10 @@ import { EASING_MAP } from './easing.js';
 import { GOLPES, GOLPE_LAYERS, DEFAULT_GOLPE } from './tempo.js';
 import { ColorSequencer } from './color-sequencer.js';
 import { BASE_CAMERA, frameLooks, nextBase, restoreBase } from './base-color.js';
-import { ColumnManager } from './columns.js';
+import { ColumnManager, StripeManager, ViewGroup } from './columns.js';
 import { selectEffect, toggleLastEffect, nextEffect, clearEffect } from './effect-choice.js';
-import { Overlay, loadOverlayFont } from './overlay.js';
+import { Overlay, OverlayGroup, loadOverlayFont } from './overlay.js';
+import { dualPortraitWidth, stageViews } from './stage-views.js';
 import { setupShortcuts } from './shortcuts.js';
 import { connectLiveBridge } from './live-bridge.js';
 import {
@@ -25,10 +26,10 @@ import {
 import { ControlPanel } from './panel/panel.js';
 import { INTENSITY_MIN, INTENSITY_MAX } from './panel/effect-controls.js';
 
-// The stage always renders at 1080p and CSS scales the canvas to the window,
+// The stage renders at a fixed size (1920x1080, or the ?dual page) and CSS scales the canvas to the window,
 // so the layout and its pixel-sized margins, gaps and glow never depend on the window.
-const RENDER_WIDTH = 1920;
-const RENDER_HEIGHT = 1080;
+const STAGE = stageViews(dualPortraitWidth(globalThis.location?.search ?? ''));
+const CAMERA_SIZE = STAGE.portrait ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
 
 // Frame-rate caps the panel cycles through; 0 is Pixi's "no cap" (the monitor's refresh rate).
 const MAX_FPS_OPTIONS = [30, 60, 0];
@@ -89,12 +90,21 @@ export class StreamLightApp {
         watchCameraDevices(() => this.refreshCameras());
     }
 
+    /** True when the page draws the portrait view beside the landscape one (`?dual`). */
+    get hasPortraitView() {
+        return STAGE.portrait !== null;
+    }
+
     setup() {
-        this.columnManager = new ColumnManager(this.pixiApp);
+        const landscape = this._mountView(STAGE.landscape);
+        const portrait = STAGE.portrait && this._mountView(STAGE.portrait);
+        this.columnManager = portrait
+            ? new ViewGroup([new ColumnManager(landscape), new StripeManager(portrait)])
+            : new ColumnManager(landscape);
         this.columnManager.setVideo(this.videoElement, this.videoTexture);
         this.columnManager.create();
 
-        this.overlay = new Overlay(this.pixiApp);
+        this.overlay = portrait ? new OverlayGroup([new Overlay(landscape), new Overlay(portrait)]) : new Overlay(landscape);
         this.overlay.create();
         // The overlay first draws in the fallback face; startup never waits on the font,
         // since a stalled font request never settles.
@@ -120,11 +130,23 @@ export class StreamLightApp {
         this.pixiApp.ticker.add(() => this.update());
     }
 
+    /** The stage itself for the landscape view alone, else a container placed and scaled to `rect`. */
+    _mountView(rect) {
+        let parent = this.pixiApp.stage;
+        if (this.hasPortraitView) {
+            parent = new PIXI.Container();
+            parent.position.set(rect.x, rect.y);
+            parent.scale.set(rect.scale);
+            this.pixiApp.stage.addChild(parent);
+        }
+        return { parent, width: rect.width, height: rect.height, scale: rect.scale };
+    }
+
     async createPixiApp() {
         this.pixiApp = new PIXI.Application();
         await this.pixiApp.init({
-            width: RENDER_WIDTH,
-            height: RENDER_HEIGHT,
+            width: STAGE.width,
+            height: STAGE.height,
             backgroundColor: 0x000000,
             antialias: true,
             resolution: 1,
@@ -566,8 +588,13 @@ export class StreamLightApp {
     /** Redraw the columns and the screen layer after the effect or its params changed. */
     applyEffects() {
         this.columnManager.applyFilters();
-        this.columnManager.screenLayer.apply();
+        this.applyScreenEffects();
         this.refreshPanel();
+    }
+
+    /** Bring every view's screen layer in line with CONFIG.screenEffects. */
+    applyScreenEffects() {
+        this.columnManager.applyScreenEffects();
     }
 
     /** Cycle orientation 0°→90°→180°→270°→0°. Returns the new step (0-3). */
@@ -664,7 +691,7 @@ export class StreamLightApp {
             tried.add(key);
             const camera = this.cameras.find(cam => cam.key === key);
             try {
-                return { feed: await setupWebcam(camera.deviceId), key, notice: null };
+                return { feed: await setupWebcam(camera.deviceId, CAMERA_SIZE), key, notice: null };
             } catch (e) {
                 console.error(`Camera "${key}" failed to open (${e.name}):`, e);
                 error = e;
@@ -725,7 +752,7 @@ export class StreamLightApp {
         const beat = this.sequencer.beatAt(now);
         this.columnManager.tickEffects(beat);
 
-        const scaleFactor = this.pixiApp.screen.height / 1080;
+        const scaleFactor = STAGE.landscape.height / 1080;
         const offsets = this.effectEngine.compute(CONFIG.columns.count, scaleFactor, beat);
         if (offsets) {
             this.columnManager.applyOffsets(offsets);

@@ -1,7 +1,7 @@
 // --- Control Panel Orchestrator ---
 import { CONFIG, DEFAULTS } from '../config.js';
 import {
-    LAYOUT_DEFS, activeLayoutDefault, factoryLayout, loadUserLayout, saveUserLayout, clearUserLayout,
+    LAYOUT_DEFS, VERTICAL_DEFS, activeLayoutDefault, factoryLayout, loadUserLayout, saveUserLayout, clearUserLayout,
 } from '../layout-default.js';
 import { createSlider } from './slider.js';
 import { clampPanelWidth, loadPanelWidth, savePanelWidth, clearPanelWidth } from './panel-width.js';
@@ -282,6 +282,26 @@ export class ControlPanel {
         fpsRow.appendChild(fpsLabel);
         fpsRow.appendChild(fpsBtn);
         sectionEl.appendChild(fpsRow);
+
+        if (this.app.hasPortraitView) this._createVerticalControls(sectionEl);
+    }
+
+    /** The portrait view's own camera framing (CONFIG.vertical), shown only while the page draws that view. */
+    _createVerticalControls(sectionEl) {
+        const heading = document.createElement('div');
+        heading.className = 'subhead';
+        heading.textContent = 'Vertical';
+        sectionEl.appendChild(heading);
+        for (const { key, label, min, max, decimals } of VERTICAL_DEFS) {
+            createSlider(sectionEl, {
+                label, min, max, decimals,
+                defaultValue: DEFAULTS.vertical[key], value: CONFIG.vertical[key],
+                onChange: v => {
+                    CONFIG.vertical[key] = v;
+                    this._applyLayout({});
+                },
+            });
+        }
     }
 
     toggle() {

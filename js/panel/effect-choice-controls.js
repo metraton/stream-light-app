@@ -63,7 +63,7 @@ export function createEffectChoiceControls(sectionEl, app) {
         createParamControls(paramBox, def, shown.params, (key, value) => {
             setEffectParam(CONFIG, key, value);
             app.columnManager.applyFilters();
-            app.columnManager.screenLayer.apply();
+            app.applyScreenEffects();
         }, () => {
             buildParams();
             refresh();

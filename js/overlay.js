@@ -1,8 +1,7 @@
-// --- Text overlay: the on-demand phrase (key 9), drawn above the screen layer ---
-// The container is a direct child of the stage, added after the screen layer's
-// container, so the screen effects never reach it; moveToTop() restores that
-// order after anything else is added to the stage.
+// --- Text overlay: the on-demand phrase (key 9), drawn above each view's screen layer ---
+// Added to the view after its screen layer, so effects never reach it; moveToTop() restores that order.
 import { CONFIG } from './config.js';
+import { fitFilter } from './stage-views.js';
 import {
     TEXT_FONT_FAMILY, TEXT_FONT_WEIGHT, WHITE, fadeAlpha, fadeDuration, flickerLevel, pulseGlow, textColor, textCenterY,
     wordSpacingPx,
@@ -89,8 +88,9 @@ function replaceTexture(sprite, canvas) {
 }
 
 export class Overlay {
-    constructor(pixiApp) {
-        this.pixiApp = pixiApp;
+    /** The phrase over one view ({ parent, width, height, scale }, as columns.js ColumnManager takes it). */
+    constructor(view) {
+        this.view = view;
         this.container = null;
         this.sprite = null;
         this.halo = null;
@@ -106,22 +106,22 @@ export class Overlay {
         this.container = new PIXI.Container();
         this.halo = new PIXI.Sprite();
         this.halo.anchor.set(0.5);
-        this.neonGlow = new PIXI.filters.GlowFilter({ ...NEON_GLOW, color: WHITE });
+        this.neonGlow = fitFilter(new PIXI.filters.GlowFilter({ ...NEON_GLOW, color: WHITE }), this.view.scale);
         this.halo.filters = [this.neonGlow];
         this.sprite = new PIXI.Sprite();
         this.sprite.anchor.set(0.5);
-        this.glow = new PIXI.filters.GlowFilter({ ...GLOW, color: WHITE });
+        this.glow = fitFilter(new PIXI.filters.GlowFilter({ ...GLOW, color: WHITE }), this.view.scale);
         this.sprite.filters = [this.glow];
         this.container.addChild(this.halo, this.sprite);
         this.container.visible = false;
-        this.pixiApp.stage.addChild(this.container);
+        this.view.parent.addChild(this.container);
         this.refresh();
     }
 
-    /** Redraw the phrase and its position from CONFIG.text; color and beat behavior follow every frame. */
+    /** Redraw the phrase and its position from CONFIG.text, fitted to this view; color and beat behavior follow every frame. */
     refresh() {
         const { phrase, size, wordSpacing, position } = CONFIG.text;
-        const { width, height } = this.pixiApp.screen;
+        const { width, height } = this.view;
         const canvas = drawDoubleOutline(phrase, size, wordSpacing);
         replaceTexture(this.sprite, canvas);
         replaceTexture(this.halo, drawSilhouette(phrase, size, wordSpacing));
@@ -165,8 +165,26 @@ export class Overlay {
     /** Put the overlay back above the screen layer (call after a column rebuild). */
     moveToTop() {
         if (this.container) {
-            this.pixiApp.stage.removeChild(this.container);
-            this.pixiApp.stage.addChild(this.container);
+            this.view.parent.removeChild(this.container);
+            this.view.parent.addChild(this.container);
         }
     }
+}
+
+/** One phrase shown over several views at once: the overlays fade, redraw and tick together. */
+export class OverlayGroup {
+    constructor(overlays) {
+        this.overlays = overlays;
+    }
+
+    get visible() {
+        return this.overlays[0].visible;
+    }
+
+    create() { this.overlays.forEach(overlay => overlay.create()); }
+    refresh() { this.overlays.forEach(overlay => overlay.refresh()); }
+    setVisible(visible, now = performance.now()) { this.overlays.forEach(overlay => overlay.setVisible(visible, now)); }
+    toggle(now = performance.now()) { this.setVisible(!this.visible, now); }
+    tick(now, beat) { this.overlays.forEach(overlay => overlay.tick(now, beat)); }
+    moveToTop() { this.overlays.forEach(overlay => overlay.moveToTop()); }
 }

@@ -31,3 +31,46 @@ export function computeStageLayout({ stageWidth, stageHeight, layout, videoWidth
         panOffsets: Array.from({ length: count }, (_, i) => startOffset + cropStep * i),
     };
 }
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/** Stripes stacked from slot 0 at the bottom over one covering image; `framing` zoom >= 1, pans -1 (left/top edge) to 1, clamped. */
+export function computeStripeLayout({ viewWidth, viewHeight, layout, videoWidth, videoHeight, framing }) {
+    const { count, gap, margin, rotationSteps } = layout;
+    const zoom = Math.max(1, framing?.zoom ?? 1);
+    const panX = clamp(framing?.panX ?? 0, -1, 1);
+    const panY = clamp(framing?.panY ?? 0, -1, 1);
+    const stripeWidth = viewWidth - 2 * margin;
+    const stripeHeight = (viewHeight - 2 * margin - (count - 1) * gap) / count;
+    const areaHeight = viewHeight - 2 * margin;
+
+    const quarterTurns = ((rotationSteps % 4) + 4) % 4;
+    const swap = quarterTurns === 1 || quarterTurns === 3;
+    const effectiveWidth = swap ? videoHeight : videoWidth;
+    const effectiveHeight = swap ? videoWidth : videoHeight;
+
+    const scale = Math.max(stripeWidth / effectiveWidth, areaHeight / effectiveHeight) * zoom;
+    const slackX = (effectiveWidth * scale - stripeWidth) / 2;
+    const slackY = (effectiveHeight * scale - areaHeight) / 2;
+    const imageX = margin + stripeWidth / 2 - panX * slackX;
+    const imageY = margin + areaHeight / 2 - panY * slackY;
+
+    return {
+        scale,
+        stripes: Array.from({ length: count }, (_, i) => {
+            const y = viewHeight - margin - stripeHeight - i * (stripeHeight + gap);
+            return { x: margin, y, width: stripeWidth, height: stripeHeight, spriteX: imageX - margin, spriteY: imageY - y };
+        }),
+    };
+}
+
+/** Row movements turned a quarter counter-clockwise for the stripes: +x goes up (-y), +y goes right (+x), scaleY widens (scaleX). */
+export function quarterTurnOffsets({ offsetX, offsetY, scaleY, scale }) {
+    return {
+        offsetX: offsetY,
+        offsetY: offsetX.map(x => -x),
+        scaleX: scaleY,
+        scaleY: offsetX.map(() => 0),
+        scale,
+    };
+}

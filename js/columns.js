@@ -3,7 +3,8 @@ import { CONFIG } from './config.js';
 import { effectiveFilter, isNeutral } from './color-filter.js';
 import { effectById, runsOnBeat, chainKey } from './effects-registry.js';
 import { ScreenLayer } from './screen-layer.js';
-import { computeStageLayout } from './stage-layout.js';
+import { computeStageLayout, computeStripeLayout, quarterTurnOffsets } from './stage-layout.js';
+import { fitFilter } from './stage-views.js';
 
 // ============================================================================
 // UNIFIED MOVEMENT MARGIN RULE  (single source of truth — tune here)
@@ -54,11 +55,12 @@ function loadColorMatrix(cm, settings) {
 }
 
 export class ColumnManager {
-    constructor(pixiApp) {
-        this.pixiApp = pixiApp;
+    /** Columns drawn into `view` (app.js _mountView): laid out in its width x height units, drawn at `scale` pixels per unit. */
+    constructor(view) {
+        this.view = view;
         // Every column and glow is drawn into this layer, which runs the screen
         // effects; it outlives rebuild(), so the effects survive a layout change.
-        this.screenLayer = new ScreenLayer(pixiApp, CONFIG.screenEffects);
+        this.screenLayer = new ScreenLayer(view, CONFIG.screenEffects);
         this.videoElement = null;
         this.videoTexture = null;
         this.columns = [];
@@ -80,21 +82,34 @@ export class ColumnManager {
         return this.columns.length;
     }
 
-    create() {
-        const { count, margin, cornerRadius } = CONFIG.columns;
-        const { columnWidth, columnHeight, scale, scaledWidth: scaledW, columnXs, panOffsets } = computeStageLayout({
-            stageWidth: this.pixiApp.screen.width,
-            stageHeight: this.pixiApp.screen.height,
+    _slots() {
+        const { columnWidth, columnHeight, scale, scaledWidth, columnXs, panOffsets } = computeStageLayout({
+            stageWidth: this.view.width,
+            stageHeight: this.view.height,
             layout: CONFIG.columns,
             videoWidth: this.videoElement.videoWidth,
             videoHeight: this.videoElement.videoHeight,
         });
+        const { margin } = CONFIG.columns;
+        return {
+            scale,
+            stripes: columnXs.map((x, i) => ({
+                x, y: margin, width: columnWidth, height: columnHeight,
+                spriteX: scaledWidth / 2 - panOffsets[i], spriteY: columnHeight / 2,
+            })),
+        };
+    }
+
+    create() {
+        const { cornerRadius } = CONFIG.columns;
+        const { scale, stripes } = this._slots();
         // rotationSteps: 0=0°, 1=90°, 2=180°, 3=270° (clockwise).
         const rotationSteps = ((CONFIG.columns.rotationSteps % 4) + 4) % 4;
 
-        for (let i = 0; i < count; i++) {
-            const screenX = columnXs[i];
-            const screenY = margin;
+        for (let i = 0; i < stripes.length; i++) {
+            const { width: columnWidth, height: columnHeight } = stripes[i];
+            const screenX = stripes[i].x;
+            const screenY = stripes[i].y;
 
             const container = new PIXI.Container();
             container.x = screenX;
@@ -114,11 +129,11 @@ export class ColumnManager {
 
             sprite.scale.set(scale);
 
-            sprite.x = scaledW / 2 - panOffsets[i];
-            sprite.y = columnHeight / 2;
+            sprite.x = stripes[i].spriteX;
+            sprite.y = stripes[i].spriteY;
 
             // Color filter (brightness, contrast, saturation); applyFilters() attaches it.
-            const colorMatrix = new PIXI.ColorMatrixFilter();
+            const colorMatrix = this._fit(new PIXI.ColorMatrixFilter());
 
             container.addChild(sprite);
 
@@ -137,14 +152,14 @@ export class ColumnManager {
                 : g.colorMode === 'custom' ? g.customColor
                 : (CONFIG.colors[colorName] || 0xffffff);
 
-            const glowFilter = new PIXI.filters.GlowFilter({
+            const glowFilter = this._fit(new PIXI.filters.GlowFilter({
                 distance: g.distance,
                 outerStrength: g.outerStrength,
                 innerStrength: g.innerStrength,
                 quality: g.quality,
                 color: glowColor,
                 knockout: true,
-            });
+            }));
             glowGfx.filters = [glowFilter];
 
             glowContainer.addChild(glowGfx);
@@ -251,10 +266,19 @@ export class ColumnManager {
         if (filter) {
             effect.update(filter, params, context);
         } else {
-            filter = effect.create(params, context);
+            filter = this._fit(effect.create(params, context));
             col.effectFilters.set(id, filter);
         }
         return filter;
+    }
+
+    _fit(filter) {
+        return fitFilter(filter, this.view.scale);
+    }
+
+    /** Bring the screen effects in line with CONFIG.screenEffects. */
+    applyScreenEffects() {
+        this.screenLayer.apply();
     }
 
     // --- Glow ---
@@ -336,45 +360,32 @@ export class ColumnManager {
     applyOffsets(offsets) {
         if (!offsets) return;
         const reserve = edgeReserve(); // ONE rule for all movements (px from edge)
-        const screenW = this.pixiApp.screen.width;
-        const screenH = this.pixiApp.screen.height;
+        const right = this.view.width - reserve;
+        const bottom = this.view.height - reserve;
 
         for (let i = 0; i < this.columns.length; i++) {
             const col = this.columns[i];
 
-            // --- Clamp X translation to the screen's horizontal bounds ---
             let ox = offsets.offsetX[i] || 0;
-            const minOx = (reserve) - col.baseX;                       // left edge
-            const maxOx = (screenW - reserve) - (col.baseX + col.width); // right edge
-            ox = Math.max(minOx, Math.min(maxOx, ox));
-
-            // --- Clamp Y translation to the screen's vertical bounds ---
+            ox = Math.max(reserve - col.baseX, Math.min(right - (col.baseX + col.width), ox));
             let oy = offsets.offsetY[i] || 0;
-            const minOy = (reserve) - col.baseY;                        // top edge
-            const maxOy = (screenH - reserve) - (col.baseY + col.height); // bottom edge
-            oy = Math.max(minOy, Math.min(maxOy, oy));
+            oy = Math.max(reserve - col.baseY, Math.min(bottom - (col.baseY + col.height), oy));
 
             // Scale from the center: scaleY (Equalizer) grows the height alone,
             // scale (Golpe de zoom) both sides. Growing from the center adds
             // size*(scale-1)/2 beyond each edge, and the grown edge stops at the
             // same edge reserve as translation, at any margin value.
             const zoom = offsets.scale?.[i] || 0;
-            let sy = (offsets.scaleY?.[i] || 0) + zoom;
-            let sx = 0;
-            if (sy !== 0) {
-                const topRoom = (col.baseY + oy) - reserve;
-                const botRoom = (screenH - reserve) - (col.baseY + oy + col.height);
-                const room = Math.max(0, Math.min(topRoom, botRoom));
-                const maxGrow = col.height > 0 ? (2 * room) / col.height : 0;
-                if (sy > maxGrow) sy = maxGrow; // only positive growth can clip
-                if (zoom !== 0) {
-                    // The zoom keeps the column's proportions, so the tighter clamp sets both axes.
-                    const leftRoom = (col.baseX + ox) - reserve;
-                    const rightRoom = (screenW - reserve) - (col.baseX + ox + col.width);
-                    const sideRoom = Math.max(0, Math.min(leftRoom, rightRoom));
-                    sx = sy = Math.min(sy, col.width > 0 ? (2 * sideRoom) / col.width : 0);
-                }
-            }
+            const growY = offsets.scaleY?.[i] || 0;
+            const growX = offsets.scaleX?.[i] || 0;
+            const roomY = Math.max(0, Math.min(col.baseY + oy - reserve, bottom - (col.baseY + oy + col.height)));
+            const roomX = Math.max(0, Math.min(col.baseX + ox - reserve, right - (col.baseX + ox + col.width)));
+            const maxY = col.height > 0 ? (2 * roomY) / col.height : 0;
+            const maxX = col.width > 0 ? (2 * roomX) / col.width : 0;
+            let sy = Math.min(growY + zoom, maxY);
+            let sx = Math.min(growX + zoom, maxX);
+            // The zoom keeps the column's proportions, so the tighter clamp sets both axes.
+            if (zoom !== 0) sx = sy = Math.min(growX + growY + zoom, maxX, maxY);
             this._place(col.container, col, ox, oy, sx, sy);
             if (col.glowContainer) this._place(col.glowContainer, col, ox, oy, sx, sy);
         }
@@ -398,4 +409,50 @@ export class ColumnManager {
             if (col.glowContainer) this._place(col.glowContainer, col, 0, 0, 0, 0);
         }
     }
+}
+
+/** The columns as stripes stacked from slot 0 at the bottom, windows onto one camera image framed by CONFIG.vertical. */
+export class StripeManager extends ColumnManager {
+    _slots() {
+        return computeStripeLayout({
+            viewWidth: this.view.width,
+            viewHeight: this.view.height,
+            layout: CONFIG.columns,
+            videoWidth: this.videoElement.videoWidth,
+            videoHeight: this.videoElement.videoHeight,
+            framing: CONFIG.vertical,
+        });
+    }
+
+    /** Movements are defined for a row and play here turned with it (stage-layout.js quarterTurnOffsets). */
+    applyOffsets(offsets) {
+        if (!offsets) return;
+        super.applyOffsets(quarterTurnOffsets(offsets));
+    }
+}
+
+/** The column managers of every view driven as one, so the app and the panel keep a single manager. */
+export class ViewGroup {
+    constructor(managers) {
+        this.managers = managers;
+    }
+
+    _each(method, args) {
+        for (const manager of this.managers) manager[method](...args);
+    }
+
+    setVideo(...args) { this._each('setVideo', args); }
+    create(...args) { this._each('create', args); }
+    rebuild(...args) { this._each('rebuild', args); }
+    applyFilters(...args) { this._each('applyFilters', args); }
+    applyScreenEffects(...args) { this._each('applyScreenEffects', args); }
+    tickEffects(...args) { this._each('tickEffects', args); }
+    setGlow(...args) { this._each('setGlow', args); }
+    setAllGlow(...args) { this._each('setAllGlow', args); }
+    applyGlowIntensities(...args) { this._each('applyGlowIntensities', args); }
+    updateGlowColors(...args) { this._each('updateGlowColors', args); }
+    paint(...args) { this._each('paint', args); }
+    updateGlowParams(...args) { this._each('updateGlowParams', args); }
+    applyOffsets(...args) { this._each('applyOffsets', args); }
+    resetOffsets(...args) { this._each('resetOffsets', args); }
 }

@@ -5,18 +5,20 @@
 // its effect is on: turning the effect off destroys it and frees its GPU memory.
 import { screenEffectById } from './screen-effects.js';
 import { runsOnBeat, chainKey } from './effects-registry.js';
+import { fitFilter } from './stage-views.js';
 
 export class ScreenLayer {
-    /** A layer added to `pixiApp`'s stage that runs the effects in `list` (CONFIG.screenEffects). */
-    constructor(pixiApp, list) {
-        const { width, height } = pixiApp.screen;
+    /** A layer added to `view.parent` (columns.js ColumnManager) that runs the effects in `list` (CONFIG.screenEffects). */
+    constructor(view, list) {
+        const { width, height } = view;
+        this.scale = view.scale;
         this.list = list;
         this.context = { width, height };
         this.container = new PIXI.Container();
-        // A fixed full-stage area keeps every filter's input the same size and
+        // A fixed full-view area keeps every filter's input the same size and
         // place while movements shift the columns.
         this.container.filterArea = new PIXI.Rectangle(0, 0, width, height);
-        pixiApp.stage.addChild(this.container);
+        view.parent.addChild(this.container);
         this.filters = new Map();
         this.beatEffects = [];
         this.key = '';
@@ -56,7 +58,7 @@ export class ScreenLayer {
         if (filter) {
             effect.update(filter, params, this.context);
         } else {
-            filter = effect.create(params, this.context);
+            filter = fitFilter(effect.create(params, this.context), this.scale);
             this.filters.set(id, filter);
         }
         return filter;

@@ -41,7 +41,7 @@ function effectApp() {
     app.calls = { filters: 0, screen: 0 };
     app.columnManager = {
         applyFilters: () => { app.calls.filters++; },
-        screenLayer: { apply: () => { app.calls.screen++; } },
+        applyScreenEffects: () => { app.calls.screen++; },
     };
     clearEffect(CONFIG);
     return app;
