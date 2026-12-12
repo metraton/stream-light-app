@@ -93,6 +93,7 @@ export class ColumnManager {
         const { margin } = CONFIG.columns;
         return {
             scale,
+            quarterTurns: ((CONFIG.columns.rotationSteps % 4) + 4) % 4,
             stripes: columnXs.map((x, i) => ({
                 x, y: margin, width: columnWidth, height: columnHeight,
                 spriteX: scaledWidth / 2 - panOffsets[i], spriteY: columnHeight / 2,
@@ -102,9 +103,7 @@ export class ColumnManager {
 
     create() {
         const { cornerRadius } = CONFIG.columns;
-        const { scale, stripes } = this._slots();
-        // rotationSteps: 0=0°, 1=90°, 2=180°, 3=270° (clockwise).
-        const rotationSteps = ((CONFIG.columns.rotationSteps % 4) + 4) % 4;
+        const { scale, stripes, quarterTurns } = this._slots();
 
         for (let i = 0; i < stripes.length; i++) {
             const { width: columnWidth, height: columnHeight } = stripes[i];
@@ -124,8 +123,7 @@ export class ColumnManager {
             const sprite = new PIXI.Sprite(this.videoTexture);
             sprite.anchor.set(0.5, 0.5);
 
-            // Orientation: rotationSteps * 90° clockwise (0/90/180/270).
-            sprite.rotation = rotationSteps * (Math.PI / 2);
+            sprite.rotation = quarterTurns * (Math.PI / 2);
 
             sprite.scale.set(scale);
 

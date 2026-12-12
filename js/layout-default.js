@@ -19,11 +19,16 @@ export const VERTICAL_DEFS = [
     { key: 'panY', label: 'Pan Y', min: -1, max: 1, decimals: 2 },
 ];
 
-/** A stored vertical framing with each field clamped to its slider range; a missing or non-numeric field takes the factory value. */
+/** The Rotación buttons' angles in degrees, clockwise, on top of the camera's own rotation. */
+export const VERTICAL_ROTATIONS = [0, 90, 180, 270];
+
+/** A stored vertical framing with each field clamped to its slider range; a missing or non-numeric field takes the factory value, and a rotation that is not one of VERTICAL_ROTATIONS falls back to 0 (a preset saved before it existed has none). */
 export function restoreVertical(saved) {
-    return Object.fromEntries(VERTICAL_DEFS.map(({ key, min, max }) => [
+    const framing = Object.fromEntries(VERTICAL_DEFS.map(({ key, min, max }) => [
         key, Number.isFinite(saved?.[key]) ? Math.min(max, Math.max(min, saved[key])) : DEFAULTS.vertical[key],
     ]));
+    framing.rotation = VERTICAL_ROTATIONS.includes(saved?.rotation) ? saved.rotation : DEFAULTS.vertical.rotation;
+    return framing;
 }
 
 export const LAYOUT_DEFAULT_KEY = 'streamlight-layout-default';

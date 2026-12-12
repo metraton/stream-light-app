@@ -2,7 +2,8 @@
 // limits, and movements turned a quarter. Run: node --test tests/test_vertical_view.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS } from '../js/config.js';
+import { CONFIG, DEFAULTS } from '../js/config.js';
+import { loadPreset, savePreset, resetToDefaults } from '../js/panel/preset-manager.js';
 import { computeStripeLayout, quarterTurnOffsets } from '../js/stage-layout.js';
 import { dualPortraitWidth, stageViews, viewRect, fitFilter } from '../js/stage-views.js';
 import { restoreVertical } from '../js/layout-default.js';
@@ -109,8 +110,104 @@ test('pan -1 and 1 put the window on the frame\'s edges; past them, and zoom und
 
 test('a stored vertical framing is clamped to the slider ranges and missing fields take the factory value', () => {
     assert.deepEqual(restoreVertical(undefined), DEFAULTS.vertical);
-    assert.deepEqual(restoreVertical({ zoom: 9, panX: -4, panY: 'x' }), { zoom: 2, panX: -1, panY: 0 });
-    assert.deepEqual(restoreVertical({ zoom: 1.25, panX: 0.5, panY: -0.5 }), { zoom: 1.25, panX: 0.5, panY: -0.5 });
+    assert.deepEqual(restoreVertical({ zoom: 9, panX: -4, panY: 'x' }), { zoom: 2, panX: -1, panY: 0, rotation: 0 });
+    assert.deepEqual(restoreVertical({ zoom: 1.25, panX: 0.5, panY: -0.5, rotation: 90 }), { zoom: 1.25, panX: 0.5, panY: -0.5, rotation: 90 });
+});
+
+const turnedFor = ({ video, rotation, cameraSteps, framing = {} }) => {
+    const layout = computeStripeLayout({
+        ...VIEW, layout: { ...DEFAULTS.columns, rotationSteps: cameraSteps }, videoWidth: video[0], videoHeight: video[1],
+        framing: { zoom: 1, panX: 0, panY: 0, ...framing, rotation },
+    });
+    return { layout, image: imageRect(layout, video, layout.quarterTurns) };
+};
+
+test('each Rotación angle, on any camera turn, covers the whole stripe area', () => {
+    const { margin } = DEFAULTS.columns;
+    for (const video of [[1280, 720], [640, 480], [720, 1280]]) {
+        for (const cameraSteps of [0, 1, 2, 3]) {
+            for (const rotation of [0, 90, 180, 270]) {
+                for (const framing of [{}, { zoom: 1.7, panX: 1, panY: -1 }, { panX: -1, panY: 1 }]) {
+                    const { layout, image } = turnedFor({ video, rotation, cameraSteps, framing });
+                    const label = `${video} camera ${cameraSteps} view ${rotation} ${JSON.stringify(framing)}`;
+                    assert.equal(layout.quarterTurns, (cameraSteps + rotation / 90) % 4, `${label} total turn`);
+                    assert.ok(image.left <= margin + 1e-9 && image.right >= VIEW.viewWidth - margin - 1e-9, `${label} covers across`);
+                    assert.ok(image.top <= margin + 1e-9 && image.bottom >= VIEW.viewHeight - margin - 1e-9, `${label} covers down`);
+                }
+            }
+        }
+    }
+});
+
+test('a 90 or 270 turn recomputes the cover scale from the swapped aspect; 0 and 180 keep it', () => {
+    const video = [1280, 720];
+    const scaleAt = rotation => turnedFor({ video, rotation, cameraSteps: 0 }).layout.scale;
+    const stripeWidth = VIEW.viewWidth - 2 * DEFAULTS.columns.margin;
+    const areaHeight = VIEW.viewHeight - 2 * DEFAULTS.columns.margin;
+    near(scaleAt(0), Math.max(stripeWidth / 1280, areaHeight / 720), 'landscape frame, no turn');
+    near(scaleAt(180), scaleAt(0), '180 keeps the cover scale');
+    near(scaleAt(90), Math.max(stripeWidth / 720, areaHeight / 1280), 'turned frame is portrait');
+    near(scaleAt(270), scaleAt(90), '270 matches 90');
+    assert.ok(scaleAt(90) < scaleAt(0), 'a turned landscape frame needs less scale to fill a portrait view');
+});
+
+test('pan limits hold in screen axes after a turn: -1 and 1 put the turned image on the view edges', () => {
+    const { margin } = DEFAULTS.columns;
+    for (const rotation of [90, 180, 270]) {
+        const video = [1280, 720];
+        const at = framing => turnedFor({ video, rotation, cameraSteps: 0, framing: { zoom: 1.5, ...framing } }).image;
+        near(at({ panX: -1 }).left, margin, `${rotation}: pan X -1 shows the left edge`);
+        near(at({ panX: 1 }).right, VIEW.viewWidth - margin, `${rotation}: pan X 1 shows the right edge`);
+        near(at({ panY: -1 }).top, margin, `${rotation}: pan Y -1 shows the top edge`);
+        near(at({ panY: 1 }).bottom, VIEW.viewHeight - margin, `${rotation}: pan Y 1 shows the bottom edge`);
+        const centered = at({});
+        near((centered.left + centered.right) / 2, VIEW.viewWidth / 2, `${rotation}: centered across`);
+        near((centered.top + centered.bottom) / 2, VIEW.viewHeight / 2, `${rotation}: centered down`);
+    }
+});
+
+test('the view rotation never reaches the landscape columns: their turn is the camera\'s alone', () => {
+    const video = { videoWidth: 1280, videoHeight: 720 };
+    const saved = { rotation: CONFIG.vertical.rotation, steps: CONFIG.columns.rotationSteps };
+    CONFIG.columns.rotationSteps = 3;
+    try {
+        for (const rotation of [0, 90, 180, 270]) {
+            CONFIG.vertical.rotation = rotation;
+            const landscape = Object.create(ColumnManager.prototype);
+            Object.assign(landscape, { view: { width: 1920, height: 1080, scale: 1 }, videoElement: video });
+            const portrait = Object.create(StripeManager.prototype);
+            Object.assign(portrait, { view: { width: 1080, height: 1920, scale: 1 }, videoElement: video });
+            assert.equal(landscape._slots().quarterTurns, 3, `landscape stays at the camera turn with view ${rotation}`);
+            assert.equal(portrait._slots().quarterTurns, (3 + rotation / 90) % 4, `portrait adds ${rotation}`);
+        }
+    } finally {
+        CONFIG.vertical.rotation = saved.rotation;
+        CONFIG.columns.rotationSteps = saved.steps;
+    }
+});
+
+test('a preset saved before Rotación loads at 0, a saved angle loads, a stray one falls back, and Reset recenters', () => {
+    assert.equal(restoreVertical({ zoom: 1.2, panX: 0.1, panY: 0.2 }).rotation, 0);
+    for (const angle of [0, 90, 180, 270]) assert.equal(restoreVertical({ rotation: angle }).rotation, angle);
+    for (const stray of [45, -90, 360, '90', null, NaN]) assert.equal(restoreVertical({ rotation: stray }).rotation, 0, `stray ${stray}`);
+
+    const store = new Map();
+    globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k), key: i => [...store.keys()][i], get length() { return store.size; } };
+    const app = { exportTweaks: () => ({}), importTweaks() {}, importBase() {}, baseColor: 'camera', resetTweaks() {} };
+    store.set('streamlight-preset-old', JSON.stringify({ vertical: { zoom: 1.4, panX: 0.2, panY: -0.2 } }));
+    CONFIG.vertical.rotation = 270;
+    assert.ok(loadPreset('old', app));
+    assert.equal(CONFIG.vertical.rotation, 0, 'old preset loads at 0');
+
+    CONFIG.vertical.rotation = 180;
+    savePreset('turned', app);
+    assert.equal(JSON.parse(store.get('streamlight-preset-turned')).vertical.rotation, 180, 'saved under vertical');
+    CONFIG.vertical.rotation = 0;
+    assert.ok(loadPreset('turned', app));
+    assert.equal(CONFIG.vertical.rotation, 180, 'saved angle loads');
+    resetToDefaults(app, globalThis.localStorage);
+    assert.equal(CONFIG.vertical.rotation, 0, 'Reset recenters to 0');
+    delete globalThis.localStorage;
 });
 
 test('movements turn a quarter counter-clockwise: along the row is up the stack, across it is to the right', () => {

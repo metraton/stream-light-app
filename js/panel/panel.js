@@ -1,9 +1,11 @@
 // --- Control Panel Orchestrator ---
 import { CONFIG, DEFAULTS } from '../config.js';
 import {
-    LAYOUT_DEFS, VERTICAL_DEFS, activeLayoutDefault, factoryLayout, loadUserLayout, saveUserLayout, clearUserLayout,
+    LAYOUT_DEFS, VERTICAL_DEFS, VERTICAL_ROTATIONS, activeLayoutDefault, factoryLayout, loadUserLayout, saveUserLayout, clearUserLayout,
 } from '../layout-default.js';
 import { createSlider } from './slider.js';
+import { buttonRow } from './layer-controls.js';
+import { markChoice } from './effect-controls.js';
 import { clampPanelWidth, loadPanelWidth, savePanelWidth, clearPanelWidth } from './panel-width.js';
 import { createSequencerControls } from './sequencer-controls.js';
 import { createColorControls } from './color-controls.js';
@@ -302,6 +304,18 @@ export class ControlPanel {
                 },
             });
         }
+
+        const title = document.createElement('div');
+        title.className = 'status-line';
+        title.textContent = 'Rotación';
+        sectionEl.appendChild(title);
+        const showRotation = () => markChoice(buttons, i => VERTICAL_ROTATIONS[i] === CONFIG.vertical.rotation);
+        const buttons = buttonRow(sectionEl, VERTICAL_ROTATIONS.map(angle => `${angle}°`), i => {
+            CONFIG.vertical.rotation = VERTICAL_ROTATIONS[i];
+            this._applyLayout({});
+            showRotation();
+        });
+        showRotation();
     }
 
     toggle() {

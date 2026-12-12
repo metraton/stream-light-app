@@ -19,8 +19,8 @@ export const CONFIG = {
         zoom: 1.0,
         spread: 1.0,
     },
-    // The portrait view's camera framing (stage-layout.js computeStripeLayout): zoom over cover, pans in -1..1.
-    vertical: { zoom: 1.0, panX: 0, panY: 0 },
+    // The portrait view's camera framing (stage-layout.js computeStripeLayout): zoom over cover, pans in -1..1, rotation in degrees clockwise on top of rotationSteps.
+    vertical: { zoom: 1.0, panX: 0, panY: 0, rotation: 0 },
     colors: {
         YELLOW: 0xFFFF00,
         BLUE:   0x55AAFF,

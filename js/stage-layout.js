@@ -34,7 +34,7 @@ export function computeStageLayout({ stageWidth, stageHeight, layout, videoWidth
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-/** Stripes stacked from slot 0 at the bottom over one covering image; `framing` zoom >= 1, pans -1 (left/top edge) to 1, clamped. */
+/** Stripes stacked from slot 0 at the bottom over one covering image; `framing` zoom >= 1, pans -1 (left/top edge) to 1, clamped, rotation in degrees clockwise added to the camera's turn (`quarterTurns` is the total). */
 export function computeStripeLayout({ viewWidth, viewHeight, layout, videoWidth, videoHeight, framing }) {
     const { count, gap, margin, rotationSteps } = layout;
     const zoom = Math.max(1, framing?.zoom ?? 1);
@@ -44,7 +44,8 @@ export function computeStripeLayout({ viewWidth, viewHeight, layout, videoWidth,
     const stripeHeight = (viewHeight - 2 * margin - (count - 1) * gap) / count;
     const areaHeight = viewHeight - 2 * margin;
 
-    const quarterTurns = ((rotationSteps % 4) + 4) % 4;
+    const viewTurns = Math.round((framing?.rotation ?? 0) / 90);
+    const quarterTurns = (((rotationSteps + viewTurns) % 4) + 4) % 4;
     const swap = quarterTurns === 1 || quarterTurns === 3;
     const effectiveWidth = swap ? videoHeight : videoWidth;
     const effectiveHeight = swap ? videoWidth : videoHeight;
@@ -57,6 +58,7 @@ export function computeStripeLayout({ viewWidth, viewHeight, layout, videoWidth,
 
     return {
         scale,
+        quarterTurns,
         stripes: Array.from({ length: count }, (_, i) => {
             const y = viewHeight - margin - stripeHeight - i * (stripeHeight + gap);
             return { x: margin, y, width: stripeWidth, height: stripeHeight, spriteX: imageX - margin, spriteY: imageY - y };
