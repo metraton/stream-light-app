@@ -1,9 +1,13 @@
+// Only a live camera takes the stage: fake devices and streams, the sample clock driven by mock timers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDom } from './helpers/fake-dom.mjs';
-import { describeCameras, reconcileOrder } from '../js/camera-rotation.js';
-import { isBlackFrame, showsLiveVideo } from '../js/camera.js';
+import { frame, placeholderCard, litScene } from './helpers/frames.mjs';
+import { describeCameras, reconcileOrder, startupKeys } from '../js/camera-rotation.js';
+import { probeCamera } from '../js/camera.js';
+import { SAMPLE_INTERVAL_MS } from '../js/camera-liveness.js';
 import { StreamLightApp } from '../js/app.js';
+import { createCameraControls } from '../js/panel/camera-controls.js';
 
 const LOGI = { deviceId: 'id-logi', label: 'Logitech StreamCam' };
 const IRIUN = { deviceId: 'id-iriun', label: 'Iriun Webcam' };
@@ -11,8 +15,14 @@ const OBS = { deviceId: 'id-obs', label: 'OBS Virtual Camera' };
 const LOGI_CAPTURE = { deviceId: 'id-capture', label: 'Logi Capture' };
 const OTHER_VIRTUAL = { deviceId: 'id-virt', label: 'Some Virtual Cam' };
 
-const BLACK = new Uint8ClampedArray([0, 0, 0, 255, 12, 9, 14, 255]);
-const IMAGE = new Uint8ClampedArray([0, 0, 0, 255, 120, 80, 60, 255]);
+const CARD = frame(placeholderCard);
+const BLACK = frame(() => 0);
+const FEEDS = {
+    live: () => frame(litScene, { sigma: 2 }),
+    card: () => CARD,
+    black: () => BLACK,
+    none: null,
+};
 
 test('a newly seen virtual camera is listed disabled; real cameras join enabled with Iriun first', () => {
     const order = reconcileOrder([], describeCameras([LOGI, OBS, IRIUN, LOGI_CAPTURE, OTHER_VIRTUAL]));
@@ -31,52 +41,43 @@ test('a saved order keeps its virtual camera enabled; only new ones start disabl
     assert.deepEqual(order, [...saved, { key: 'Logi Capture', enabled: false }]);
 });
 
-test('a frame is black when every pixel sits at or under the video black level', () => {
-    assert.equal(isBlackFrame(BLACK), true);
-    assert.equal(isBlackFrame(IMAGE), false);
-});
-
-test('the probe passes on the first frame with an image and fails on no frame or only black', async () => {
-    const frames = [null, BLACK, IMAGE];
-    assert.equal(await showsLiveVideo({}, { timeoutMs: 500, intervalMs: 5, readFrame: () => frames.shift() ?? IMAGE }), true);
-    assert.equal(await showsLiveVideo({}, { timeoutMs: 60, intervalMs: 5, readFrame: () => null }), false);
-    assert.equal(await showsLiveVideo({}, { timeoutMs: 60, intervalMs: 5, readFrame: () => BLACK }), false);
-});
-
-function fakeBrowser(pixelsByDeviceId) {
-    const pixels = pixelsByDeviceId;
+/** Fake browser whose camera `id` sends what `feeds[id]` names (a FEEDS key, or 'busy' to refuse opening). */
+function fakeBrowser(feeds) {
     const document = installFakeDom();
+    document.getElementById = () => ({});
     const create = document.createElement;
     document.createElement = tag => {
         if (tag === 'video') {
             const video = create(tag);
             video.play = async () => {};
-            Object.defineProperty(video, 'videoWidth', { get: () => (video.srcObject?.pixels ? 16 : 0) });
-            Object.defineProperty(video, 'videoHeight', { get: () => (video.srcObject?.pixels ? 9 : 0) });
+            Object.defineProperty(video, 'videoWidth', { get: () => (FEEDS[video.srcObject?.feed] ? 128 : 0) });
             return video;
         }
         if (tag === 'canvas') {
             let drawn = null;
             const context = {
                 drawImage: source => { drawn = source; },
-                getImageData: () => ({ data: drawn.srcObject.pixels }),
+                getImageData: () => ({ data: FEEDS[drawn.srcObject.feed]() }),
             };
             const anyCall = new Proxy(context, { get: (target, name) => target[name] ?? (() => ({ addColorStop() {} })) });
             return { getContext: () => anyCall };
         }
         return create(tag);
     };
+    const opened = [];
     const stopped = [];
     const mediaDevices = {
         getUserMedia: async ({ video }) => {
             const id = video.deviceId.exact;
+            if (feeds[id] === 'busy') throw Object.assign(new Error('in use'), { name: 'NotReadableError' });
+            opened.push(id);
             const track = { label: id, stop: () => stopped.push(id), addEventListener() {} };
-            return { pixels: pixels[id], getTracks: () => [track], getVideoTracks: () => [track] };
+            return { get feed() { return feeds[id]; }, getTracks: () => [track], getVideoTracks: () => [track] };
         },
     };
     Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices }, configurable: true, writable: true });
-    globalThis.PIXI = { Texture: { from: source => ({ source }) } };
-    return { stopped };
+    globalThis.PIXI = { Texture: { from: source => ({ source, destroy() {} }) } };
+    return { opened, stopped };
 }
 
 function appWith(devices) {
@@ -86,21 +87,117 @@ function appWith(devices) {
     return app;
 }
 
-test('Iriun listed but sending nothing, or only black, falls to the next enabled camera', async () => {
-    for (const iriunPixels of [null, BLACK]) {
-        const { stopped } = fakeBrowser({ 'id-iriun': iriunPixels, 'id-logi': IMAGE });
+/** Resolves `promise` while advancing test `t`'s mocked clock one sample at a time. */
+async function underClock(t, promise) {
+    let done = false;
+    const result = promise.finally(() => { done = true; });
+    while (!done) {
+        t.mock.timers.tick(SAMPLE_INTERVAL_MS);
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    return result;
+}
+
+async function advance(t, ms) {
+    for (let elapsed = 0; elapsed < ms; elapsed += SAMPLE_INTERVAL_MS) {
+        t.mock.timers.tick(SAMPLE_INTERVAL_MS);
+        await new Promise(resolve => setImmediate(resolve));
+    }
+}
+
+test('Iriun showing its still card, sending nothing or only black is released and the StreamCam takes the stage', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    for (const iriun of ['card', 'none', 'black']) {
+        const { stopped } = fakeBrowser({ 'id-iriun': iriun, 'id-logi': 'live' });
         const app = appWith([LOGI, IRIUN]);
-        const { key, notice } = await app._openFeed('Iriun Webcam');
-        assert.equal(key, 'Logitech StreamCam');
+        const { key, notice } = await underClock(t,app._openFeed(startupKeys(app.cameraOrder, app.cameras, app.cameraLiveness)));
+        assert.equal(key, 'Logitech StreamCam', iriun);
         assert.equal(notice, null);
-        assert.deepEqual(stopped, ['id-iriun'], 'the silent camera is released');
+        assert.deepEqual(stopped, ['id-iriun'], 'the dead camera is released');
+        assert.equal(app.cameraLiveness.get('Iriun Webcam').live, false);
+        assert.equal(app.cameraLiveness.get('Logitech StreamCam').live, true);
     }
 });
 
-test('when no enabled camera shows an image the test pattern stands in with the notice', async () => {
-    fakeBrowser({ 'id-iriun': BLACK, 'id-logi': null });
+test('a live Iriun wins startup even when the panel lists the StreamCam first', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const { opened } = fakeBrowser({ 'id-iriun': 'live', 'id-logi': 'live' });
     const app = appWith([LOGI, IRIUN]);
-    const { key, notice } = await app._openFeed('Iriun Webcam');
+    app.cameraOrder = [{ key: 'Logitech StreamCam', enabled: true }, { key: 'Iriun Webcam', enabled: true }];
+    const { key } = await underClock(t,app._openFeed(startupKeys(app.cameraOrder, app.cameras, app.cameraLiveness)));
+    assert.equal(key, 'Iriun Webcam');
+    assert.deepEqual(opened, ['id-iriun'], 'the StreamCam is not opened at all');
+});
+
+test('with no live camera the test pattern stands in with the none-is-live notice', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    fakeBrowser({ 'id-iriun': 'card', 'id-logi': 'black' });
+    const app = appWith([LOGI, IRIUN]);
+    const { key, notice } = await underClock(t,app._openFeed(startupKeys(app.cameraOrder, app.cameras, app.cameraLiveness)));
     assert.equal(key, null);
-    assert.equal(notice, 'Cameras found but none could be opened (NoVideoError)');
+    assert.match(notice, /none is live/);
+});
+
+test('a probe always releases the camera, and a camera another program holds reads busy', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const { stopped } = fakeBrowser({ 'id-iriun': 'card', 'id-logi': 'live', 'id-obs': 'busy' });
+    assert.deepEqual(await underClock(t,probeCamera('id-logi')), { live: true, reason: 'live' });
+    assert.deepEqual(await underClock(t,probeCamera('id-iriun')), { live: false, reason: 'frozen' });
+    assert.deepEqual(await underClock(t,probeCamera('id-obs')), { live: false, reason: 'busy' });
+    assert.deepEqual(stopped, ['id-logi', 'id-iriun']);
+});
+
+test('Iriun started mid-session rejoins: the idle probe finds it live, the stage stays, and 0 reaches it', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const feeds = { 'id-iriun': 'card', 'id-logi': 'live' };
+    fakeBrowser(feeds);
+    const app = appWith([LOGI, IRIUN]);
+    app._useFeed(await underClock(t,app._openFeed(startupKeys(app.cameraOrder, app.cameras, app.cameraLiveness))));
+    assert.equal(app.activeCameraKey, 'Logitech StreamCam');
+
+    feeds['id-iriun'] = 'live';
+    await underClock(t,app._probeIdleCameras());
+    assert.equal(app.cameraLiveness.get('Iriun Webcam').live, true);
+    assert.equal(app.activeCameraKey, 'Logitech StreamCam');
+
+    await underClock(t,app.nextCamera());
+    assert.equal(app.activeCameraKey, 'Iriun Webcam');
+    app._stopWatchingStage();
+});
+
+test('the Cámaras section lists each camera live or not, marks the stage camera, and Re-scan asks the app', () => {
+    const document = installFakeDom();
+    const section = document.createElement('div');
+    const app = appWith([LOGI, IRIUN, OBS]);
+    app.activeCameraKey = 'Logitech StreamCam';
+    app.cameraLiveness = new Map([['Iriun Webcam', { live: false, reason: 'frozen' }], ['Logitech StreamCam', { live: true, reason: 'live' }]]);
+    let rescans = 0;
+    app.rescanCameras = () => rescans++;
+    createCameraControls(section, app);
+
+    const rows = section.findAll('camera-row').map(row => [
+        row.querySelector('.camera-name').textContent, row.querySelector('.camera-live').textContent,
+    ]);
+    assert.deepEqual(rows, [['Iriun Webcam', 'sin señal'], ['● Logitech StreamCam', 'en vivo'], ['OBS Virtual Camera', '…']]);
+    section.querySelector('.camera-rescan').click();
+    assert.equal(rescans, 1);
+});
+
+test('a stage camera that freezes is dropped from the rotation and the next live camera takes the stage', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const feeds = { 'id-iriun': 'live', 'id-logi': 'live' };
+    fakeBrowser(feeds);
+    const app = appWith([LOGI, IRIUN]);
+    app._useFeed(await underClock(t,app._openFeed(startupKeys(app.cameraOrder, app.cameras, app.cameraLiveness))));
+    assert.equal(app.activeCameraKey, 'Iriun Webcam');
+
+    await advance(t,3000);
+    assert.equal(app.activeCameraKey, 'Iriun Webcam', 'a live stage camera is kept');
+
+    feeds['id-iriun'] = 'card';
+    await advance(t,10000);
+    await underClock(t,app._cameraWork);
+    assert.equal(app.activeCameraKey, 'Logitech StreamCam');
+    assert.deepEqual(app.cameraLiveness.get('Iriun Webcam'), { live: false, reason: 'frozen' });
+    app._stopWatchingStage();
 });

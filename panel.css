@@ -294,6 +294,11 @@
 .field-row > input[type="text"],
 .field-row > select { flex: 2 1 0; }
 .camera-row .camera-name { flex: 4 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.camera-row.on-stage .camera-name { color: var(--c-accent); }
+.camera-live { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--c-muted); }
+.camera-live.live { color: var(--c-ok); }
+.camera-live.dead { color: var(--c-error); }
+.camera-rescan { margin-top: var(--sp-2); }
 
 /* --- Sequencer visuals --- */
 .layer-tags { display: flex; flex-wrap: wrap; gap: var(--sp-1); }

@@ -1,4 +1,5 @@
 // --- Camera Management ---
+import { classifyLiveness, PROBE_SAMPLES, SAMPLE_INTERVAL_MS } from './camera-liveness.js';
 
 // Quarter turns clockwise, counted like CONFIG.columns.rotationSteps.
 const CAMERA_ROTATION_STEPS = { iriun: 1 };
@@ -74,76 +75,120 @@ export function watchCameraDevices(onChange) {
     navigator.mediaDevices.addEventListener('devicechange', onChange);
 }
 
-const LIVE_PROBE_MS = 1500;
-const LIVE_PROBE_INTERVAL_MS = 100;
-// Limited-range video encodes black at 16, so a dark but live picture still has pixels above it.
-const BLACK_LEVEL = 16;
-const PROBE_WIDTH = 32;
-const PROBE_HEIGHT = 18;
+const SAMPLE_WIDTH = 128;
+const SAMPLE_HEIGHT = 72;
+const PROBE_SIZE = { width: 640, height: 360 };
+const WATCH_CONFIRM_TICKS = 8;
 
-/** True when every pixel of RGBA `data` has red, green and blue at or under BLACK_LEVEL. */
-export function isBlackFrame(data) {
-    for (let i = 0; i < data.length; i += 4) {
-        if (data[i] > BLACK_LEVEL || data[i + 1] > BLACK_LEVEL || data[i + 2] > BLACK_LEVEL) return false;
-    }
-    return true;
-}
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function sampleFrame(videoElement) {
     if (!(videoElement.videoWidth > 0)) return null;
     const canvas = document.createElement('canvas');
-    canvas.width = PROBE_WIDTH;
-    canvas.height = PROBE_HEIGHT;
+    canvas.width = SAMPLE_WIDTH;
+    canvas.height = SAMPLE_HEIGHT;
     const context = canvas.getContext('2d', { willReadFrequently: true });
-    context.drawImage(videoElement, 0, 0, PROBE_WIDTH, PROBE_HEIGHT);
-    return context.getImageData(0, 0, PROBE_WIDTH, PROBE_HEIGHT).data;
+    // A smoothed downscale would average away the sensor noise that tells a live camera from a still card.
+    context.imageSmoothingEnabled = false;
+    context.drawImage(videoElement, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+    return context.getImageData(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT).data;
 }
 
-/** Resolves true as soon as `videoElement` shows a frame that is not black, false once `timeoutMs` passes without one. */
-export async function showsLiveVideo(videoElement, {
-    timeoutMs = LIVE_PROBE_MS, intervalMs = LIVE_PROBE_INTERVAL_MS, readFrame = sampleFrame,
+/** Samples `videoElement` PROBE_SAMPLES times, SAMPLE_INTERVAL_MS apart, and gives classifyLiveness's verdict. */
+export async function probeVideo(videoElement, {
+    samples = PROBE_SAMPLES, intervalMs = SAMPLE_INTERVAL_MS, readFrame = sampleFrame,
 } = {}) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, intervalMs));
-        const frame = readFrame(videoElement);
-        if (frame && !isBlackFrame(frame)) return true;
+    const frames = [];
+    for (let i = 0; i < samples; i++) {
+        await wait(intervalMs);
+        frames.push(readFrame(videoElement));
     }
-    return false;
+    return classifyLiveness(frames);
 }
 
-/** Opens camera `deviceId` as a stage feed near `size`; rejects with NoVideoError, stream released, when it shows no image in time. */
-export async function setupWebcam(deviceId, size = { width: 1280, height: 720 }) {
-    const videoElement = document.createElement('video');
-    videoElement.autoplay = true;
-    videoElement.playsInline = true;
-    videoElement.muted = true;
-
+function cameraConstraints(deviceId, size) {
     // Only deviceId and the 30 fps ceiling are hard; size and rate stay `ideal` so
     // cameras without an exact mode at that size (Iriun, StreamCam) still open.
-    const constraints = {
+    return {
         video: {
             deviceId: { exact: deviceId },
             width: { ideal: size.width },
             height: { ideal: size.height },
             aspectRatio: { ideal: 16 / 9 },
             frameRate: { ideal: 30, max: 30 },
-        }
+        },
     };
+}
 
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+async function openVideo(deviceId, size) {
+    const videoElement = document.createElement('video');
+    videoElement.autoplay = true;
+    videoElement.playsInline = true;
+    videoElement.muted = true;
+    const stream = await navigator.mediaDevices.getUserMedia(cameraConstraints(deviceId, size));
     videoElement.srcObject = stream;
     // Not awaited: a camera that sends nothing can leave play() pending, and the probe already times out.
     videoElement.play().catch(() => {});
-    if (!(await showsLiveVideo(videoElement))) {
-        stream.getTracks().forEach(track => track.stop());
-        const error = new Error(`no image within ${LIVE_PROBE_MS} ms`);
+    return { videoElement, stream };
+}
+
+const release = stream => stream.getTracks().forEach(track => track.stop());
+
+/** Opens camera `deviceId` as a stage feed near `size`; rejects with NoVideoError (`reason` set), stream released, when it is not live. */
+export async function setupWebcam(deviceId, size = { width: 1280, height: 720 }) {
+    const { videoElement, stream } = await openVideo(deviceId, size);
+    const verdict = await probeVideo(videoElement);
+    if (!verdict.live) {
+        release(stream);
+        const error = new Error(`not live (${verdict.reason})`);
         error.name = 'NoVideoError';
+        error.reason = verdict.reason;
         throw error;
     }
+    return { videoElement, videoTexture: PIXI.Texture.from(videoElement) };
+}
 
-    const videoTexture = PIXI.Texture.from(videoElement);
-    return { videoElement, videoTexture };
+/** Opens camera `deviceId` small, probes it and always releases it; reason 'busy' when another program holds it. */
+export async function probeCamera(deviceId) {
+    let opened;
+    try {
+        opened = await openVideo(deviceId, PROBE_SIZE);
+    } catch (e) {
+        console.error(`Camera ${deviceId} failed to open for a probe (${e.name}):`, e);
+        return { live: false, reason: 'busy' };
+    }
+    try {
+        return await probeVideo(opened.videoElement);
+    } finally {
+        release(opened.stream);
+        opened.videoElement.srcObject = null;
+    }
+}
+
+/** Calls `onLost(verdict)` once the stage camera reads not live for WATCH_CONFIRM_TICKS samples in a row; returns the stop function. */
+export function watchLiveness(videoElement, onLost, {
+    intervalMs = SAMPLE_INTERVAL_MS, readFrame = sampleFrame, isHidden = () => document.hidden,
+} = {}) {
+    const frames = [];
+    let notLiveTicks = 0;
+    const timer = setInterval(() => {
+        // A hidden page gets no new frames, which would read as frozen.
+        if (isHidden()) {
+            frames.length = 0;
+            notLiveTicks = 0;
+            return;
+        }
+        frames.push(readFrame(videoElement));
+        if (frames.length > PROBE_SAMPLES) frames.shift();
+        if (frames.length < PROBE_SAMPLES) return;
+        const verdict = classifyLiveness(frames);
+        notLiveTicks = verdict.live ? 0 : notLiveTicks + 1;
+        if (notLiveTicks >= WATCH_CONFIRM_TICKS) {
+            clearInterval(timer);
+            onLost(verdict);
+        }
+    }, intervalMs);
+    return () => clearInterval(timer);
 }
 
 export function createTestPattern() {

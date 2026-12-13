@@ -17,11 +17,12 @@ import { dualPortraitWidth, stageViews } from './stage-views.js';
 import { setupShortcuts } from './shortcuts.js';
 import { connectLiveBridge } from './live-bridge.js';
 import {
-    setupWebcam, createTestPattern, defaultRotationSteps, enumerateCameras, noCamerasMessage, watchCameraDevices,
+    setupWebcam, probeCamera, watchLiveness, createTestPattern, defaultRotationSteps, enumerateCameras, noCamerasMessage,
+    watchCameraDevices,
 } from './camera.js';
 import {
-    describeCameras, reconcileOrder, rotationKeys, nextCameraKey, cameraToShow, setCameraEnabled, moveCamera,
-    loadCameraOrder, saveCameraOrder,
+    describeCameras, reconcileOrder, rotationKeys, nextCameraKey, cameraToShow, rotationFrom, startupKeys,
+    camerasToProbe, setCameraEnabled, moveCamera, loadCameraOrder, saveCameraOrder,
 } from './camera-rotation.js';
 import { ControlPanel } from './panel/panel.js';
 import { INTENSITY_MIN, INTENSITY_MAX } from './panel/effect-controls.js';
@@ -33,6 +34,7 @@ const CAMERA_SIZE = STAGE.portrait ? { width: 1920, height: 1080 } : { width: 12
 
 // Frame-rate caps the panel cycles through; 0 is Pixi's "no cap" (the monitor's refresh rate).
 const MAX_FPS_OPTIONS = [30, 60, 0];
+const REPROBE_MS = 20000;
 const DEFAULT_MAX_FPS = 30;
 const FIRST_MOVEMENT = 'expand';
 
@@ -71,23 +73,27 @@ export class StreamLightApp {
         this.cameras = [];
         this.cameraError = null;
         this.activeCameraKey = null;
+        this.cameraLiveness = new Map();
         this._cameraWork = Promise.resolve();
+        this._stopWatchingStage = () => {};
     }
 
     /**
-     * Builds the stage around the first enabled camera, or the test pattern with a notice when
-     * none opens, and follows camera changes for the whole session. Needs no user gesture.
+     * Builds the stage around the first live camera in startup preference, or the test pattern with a
+     * notice when none is live, and follows camera changes for the whole session. Needs no user gesture.
      */
     async start() {
         this.cameraOrder = loadCameraOrder();
         await this._listCameras();
         const [, shown] = await Promise.all([
             this.createPixiApp(),
-            this._openFeed(cameraToShow(this.cameraOrder, this.cameras, null)),
+            this._openFeed(startupKeys(this.cameraOrder, this.cameras, this.cameraLiveness)),
         ]);
         this._useFeed(shown);
         this.setup();
         watchCameraDevices(() => this.refreshCameras());
+        this._queueCameraWork(() => this._probeIdleCameras());
+        setInterval(() => this._queueCameraWork(() => this._probeIdleCameras()), REPROBE_MS);
     }
 
     /** True when the page draws the portrait view beside the landscape one (`?dual`). */
@@ -628,10 +634,10 @@ export class StreamLightApp {
         return this._cameraWork;
     }
 
-    /** Key 0: show the next enabled camera in the panel's order. */
+    /** Key 0: show the next live enabled camera in the panel's order. */
     nextCamera() {
         return this._queueCameraWork(() =>
-            this._show(nextCameraKey(this.cameraOrder, this.cameras, this.activeCameraKey)));
+            this._show(nextCameraKey(this.cameraOrder, this.cameras, this.activeCameraKey, this.cameraLiveness)));
     }
 
     /** Re-read the cameras after one was plugged in, removed or stopped, keeping the one on stage while it can stay. */
@@ -639,8 +645,34 @@ export class StreamLightApp {
         return this._queueCameraWork(async () => {
             await this._listCameras();
             this.panel?.refreshCameras?.();
-            await this._show(cameraToShow(this.cameraOrder, this.cameras, this.activeCameraKey));
+            await this._showBest();
+            await this._probeIdleCameras();
         });
+    }
+
+    rescanCameras() {
+        return this._queueCameraWork(async () => {
+            for (const key of [...this.cameraLiveness.keys()]) {
+                if (key !== this.activeCameraKey) this.cameraLiveness.delete(key);
+            }
+            await this._listCameras();
+            this.panel?.refreshCameras?.();
+            await this._probeIdleCameras();
+        });
+    }
+
+    _showBest() {
+        return this._show(cameraToShow(this.cameraOrder, this.cameras, this.activeCameraKey, this.cameraLiveness));
+    }
+
+    /** One found live takes the stage only from the test pattern. */
+    async _probeIdleCameras() {
+        for (const key of camerasToProbe(this.cameraOrder, this.cameras, this.activeCameraKey, this.cameraLiveness)) {
+            const camera = this.cameras.find(cam => cam.key === key);
+            this.cameraLiveness.set(key, await probeCamera(camera.deviceId));
+            this.panel?.refreshCameras?.();
+        }
+        if (this.activeCameraKey === null) await this._showBest();
     }
 
     /** Panel: take camera `key` in or out of the rotation; disabling the camera on stage moves to the next. */
@@ -658,7 +690,7 @@ export class StreamLightApp {
             this.cameraOrder = change(this.cameraOrder);
             saveCameraOrder(this.cameraOrder);
             this.panel?.refreshCameras?.();
-            await this._show(cameraToShow(this.cameraOrder, this.cameras, this.activeCameraKey));
+            await this._showBest();
         });
     }
 
@@ -679,23 +711,24 @@ export class StreamLightApp {
             return;
         }
         // A camera may refuse a second open while its own stream is still live, so the old one stops first.
+        this._stopWatchingStage();
         this._activeCameraTrack()?.stop();
-        this._useFeed(await this._openFeed(key));
+        this._useFeed(await this._openFeed(rotationFrom(this.cameraOrder, this.cameras, key, this.cameraLiveness)));
     }
 
-    /** Opens camera `key`, else each next one in the rotation in turn; the test pattern and a notice when none opens. */
-    async _openFeed(key) {
+    /** Opens the first of `keys` that is live, recording each verdict; the test pattern and a notice when none is. */
+    async _openFeed(keys) {
         let error = this.cameraError;
-        const tried = new Set();
-        while (key !== null && !tried.has(key)) {
-            tried.add(key);
+        for (const key of keys) {
             const camera = this.cameras.find(cam => cam.key === key);
             try {
-                return { feed: await setupWebcam(camera.deviceId, CAMERA_SIZE), key, notice: null };
+                const feed = await setupWebcam(camera.deviceId, CAMERA_SIZE);
+                this.cameraLiveness.set(key, { live: true, reason: 'live' });
+                return { feed, key, notice: null };
             } catch (e) {
                 console.error(`Camera "${key}" failed to open (${e.name}):`, e);
                 error = e;
-                key = nextCameraKey(this.cameraOrder, this.cameras, key);
+                this.cameraLiveness.set(key, { live: false, reason: e.reason ?? 'busy' });
             }
         }
         return { feed: createTestPattern(), key: null, notice: this._cameraNotice(error) };
@@ -706,13 +739,24 @@ export class StreamLightApp {
         if (rotationKeys(this.cameraOrder, this.cameras).length === 0) {
             return "All cameras are disabled — enable one in the panel's Cámaras section (P)";
         }
-        return `Cameras found but none could be opened (${error?.name ?? 'unknown error'})`;
+        if (error && error.name !== 'NoVideoError') return `Cameras found but none could be opened (${error.name})`;
+        return "Cameras found but none is live — Re-scan in the panel's Cámaras section (P)";
     }
 
     _setCameraNotice(text) {
         const notice = document.getElementById('camera-notice');
         notice.textContent = text ?? '';
         notice.hidden = !text;
+    }
+
+    _stageLost(key, verdict) {
+        return this._queueCameraWork(async () => {
+            if (key !== this.activeCameraKey) return;
+            console.warn(`Camera "${key}" stopped being live (${verdict.reason})`);
+            this.cameraLiveness.set(key, verdict);
+            this.panel?.refreshCameras?.();
+            await this._showBest();
+        });
     }
 
     /** Make `feed` the stage's video. Before setup() it only stores the feed, which setup() builds the stage around. */
@@ -726,6 +770,7 @@ export class StreamLightApp {
             this._applyCameraRotation();
             // A camera that disconnects or fails ends its track, which devicechange may never report.
             this._activeCameraTrack().addEventListener('ended', () => this.refreshCameras(), { once: true });
+            this._stopWatchingStage = watchLiveness(feed.videoElement, verdict => this._stageLost(key, verdict));
         }
         if (!this.columnManager) return;
         this.columnManager.setVideo(this.videoElement, this.videoTexture);

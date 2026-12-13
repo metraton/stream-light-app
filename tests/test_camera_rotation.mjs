@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    CAMERA_ORDER_KEY, describeCameras, reconcileOrder, rotationKeys, nextCameraKey, cameraToShow,
-    orderedCameras, setCameraEnabled, moveCamera, loadCameraOrder, saveCameraOrder,
+    CAMERA_ORDER_KEY, describeCameras, reconcileOrder, rotationKeys, nextCameraKey, cameraToShow, rotationFrom,
+    startupKeys, camerasToProbe, orderedCameras, setCameraEnabled, moveCamera, loadCameraOrder, saveCameraOrder,
 } from '../js/camera-rotation.js';
 import { resolveShortcut } from '../js/shortcuts.js';
 
@@ -106,6 +106,69 @@ test('0 and Shift+0 ask the app for the next camera; Ctrl+0 and Alt+0 stay unbou
     }
     assert.equal(resolveShortcut({ key: '0', code: 'Digit0', shiftKey: false, ctrlKey: true, altKey: false }), null);
     assert.equal(resolveShortcut({ key: '0', code: 'Digit0', shiftKey: false, ctrlKey: false, altKey: true }), null);
+});
+
+const LIVE = { live: true, reason: 'live' };
+const FROZEN = { live: false, reason: 'frozen' };
+const BUSY = { live: false, reason: 'busy' };
+
+test('startup tries Iriun, then the StreamCam, then the rest in panel order, whatever the saved order', () => {
+    const cameras = describeCameras([ELGATO, LOGI, IRIUN]);
+    const saved = [{ key: 'Elgato Facecam', enabled: true }, { key: 'Logitech StreamCam', enabled: true }, { key: 'Iriun Webcam', enabled: true }];
+    assert.deepEqual(startupKeys(saved, cameras), ['Iriun Webcam', 'Logitech StreamCam', 'Elgato Facecam']);
+    assert.deepEqual(reconcileOrder([], cameras).map(entry => entry.key), ['Iriun Webcam', 'Logitech StreamCam', 'Elgato Facecam']);
+});
+
+test('startup skips a camera already found not live, and a disabled one', () => {
+    const cameras = describeCameras([ELGATO, LOGI, IRIUN]);
+    const order = setCameraEnabled(reconcileOrder([], cameras), 'Logitech StreamCam', false);
+    assert.deepEqual(startupKeys(order, cameras, new Map([['Iriun Webcam', FROZEN]])), ['Elgato Facecam']);
+});
+
+test('0 skips cameras found not live or busy and wraps over the live ones only', () => {
+    const cameras = describeCameras([LOGI, IRIUN, ELGATO]);
+    const order = reconcileOrder([], cameras);
+    const liveness = new Map([['Iriun Webcam', LIVE], ['Logitech StreamCam', FROZEN], ['Elgato Facecam', LIVE]]);
+    assert.deepEqual(rotationKeys(order, cameras, liveness), ['Iriun Webcam', 'Elgato Facecam']);
+    assert.equal(nextCameraKey(order, cameras, 'Iriun Webcam', liveness), 'Elgato Facecam');
+    assert.equal(nextCameraKey(order, cameras, 'Elgato Facecam', liveness), 'Iriun Webcam');
+    liveness.set('Elgato Facecam', BUSY);
+    assert.equal(nextCameraKey(order, cameras, 'Iriun Webcam', liveness), 'Iriun Webcam');
+});
+
+test('a stage camera found not live gives the stage to the next live one, or null when none is', () => {
+    const cameras = describeCameras([LOGI, IRIUN]);
+    const order = reconcileOrder([], cameras);
+    const liveness = new Map([['Iriun Webcam', FROZEN], ['Logitech StreamCam', LIVE]]);
+    assert.equal(cameraToShow(order, cameras, 'Iriun Webcam', liveness), 'Logitech StreamCam');
+    assert.deepEqual(rotationFrom(order, cameras, 'Iriun Webcam', liveness), ['Logitech StreamCam']);
+    liveness.set('Logitech StreamCam', FROZEN);
+    assert.equal(cameraToShow(order, cameras, 'Iriun Webcam', liveness), null);
+    assert.deepEqual(rotationFrom(order, cameras, null, liveness), []);
+});
+
+test('a camera that becomes live rejoins the rotation in its place without taking the stage', () => {
+    const cameras = describeCameras([LOGI, IRIUN, ELGATO]);
+    const order = reconcileOrder([], cameras);
+    const liveness = new Map([['Iriun Webcam', FROZEN], ['Logitech StreamCam', LIVE], ['Elgato Facecam', LIVE]]);
+    assert.deepEqual(camerasToProbe(order, cameras, 'Logitech StreamCam', liveness), ['Iriun Webcam']);
+
+    liveness.set('Iriun Webcam', LIVE);
+    assert.deepEqual(rotationKeys(order, cameras, liveness), ['Iriun Webcam', 'Logitech StreamCam', 'Elgato Facecam']);
+    assert.equal(cameraToShow(order, cameras, 'Logitech StreamCam', liveness), 'Logitech StreamCam');
+    assert.equal(nextCameraKey(order, cameras, 'Elgato Facecam', liveness), 'Iriun Webcam');
+    assert.deepEqual(camerasToProbe(order, cameras, 'Logitech StreamCam', liveness), []);
+});
+
+test('a never-probed camera is tried, and the panel lists it as not checked', () => {
+    const cameras = describeCameras([LOGI, IRIUN]);
+    const order = reconcileOrder([], cameras);
+    const liveness = new Map([['Iriun Webcam', FROZEN]]);
+    assert.deepEqual(camerasToProbe(order, cameras, null, liveness), ['Iriun Webcam', 'Logitech StreamCam']);
+    assert.deepEqual(orderedCameras(order, cameras, liveness).map(cam => [cam.key, cam.live, cam.reason]), [
+        ['Iriun Webcam', false, 'frozen'],
+        ['Logitech StreamCam', null, null],
+    ]);
 });
 
 test('the order round-trips through storage, and a bad stored value loads as empty', () => {

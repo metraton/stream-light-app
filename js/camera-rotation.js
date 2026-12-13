@@ -7,9 +7,10 @@ export const CAMERA_ORDER_KEY = 'streamlight-camera-order';
 export const CAMERA_ORDER_VERSION_KEY = 'streamlight-camera-order-version';
 const VIRTUAL_RULE_VERSION = '2';
 
-const isIriun = cam => cam.label.toLowerCase().includes('iriun');
 const isVirtualLabel = label => /obs virtual|logi capture|virtual/i.test(label);
 const isVirtual = cam => isVirtualLabel(cam.label);
+const preferenceRank = label => (/iriun/i.test(label) ? 0 : /streamcam/i.test(label) ? 1 : 2);
+const byPreference = (a, b) => preferenceRank(a) - preferenceRank(b);
 
 /**
  * Browser video inputs as { key, deviceId, label }. The key is the label, so a camera keeps its
@@ -29,28 +30,35 @@ export function describeCameras(devices) {
     return cameras;
 }
 
-/** `order` plus every present camera it does not know, appended enabled (a virtual one disabled), an Iriun camera first among them. */
+/** `order` plus every present camera it does not know, appended enabled (a virtual one disabled) in startup preference. */
 export function reconcileOrder(order, cameras) {
     const known = new Set(order.map(entry => entry.key));
     const added = cameras
         .filter(cam => !known.has(cam.key))
-        .sort((a, b) => Number(isIriun(b)) - Number(isIriun(a)));
+        .sort((a, b) => byPreference(a.label, b.label));
     return [...order, ...added.map(cam => ({ key: cam.key, enabled: !isVirtual(cam) }))];
 }
 
-/** Keys of the cameras key 0 cycles through: present and enabled, in order. */
-export function rotationKeys(order, cameras) {
+/** False only when the last verdict in `liveness` (key to { live, reason }) was not live; a never-probed camera is probed on opening. */
+export function mayBeLive(liveness, key) {
+    return liveness.get(key)?.live !== false;
+}
+
+/** Keys of the cameras key 0 cycles through: present, enabled and not found dead, in order. */
+export function rotationKeys(order, cameras, liveness = new Map()) {
     const present = new Set(cameras.map(cam => cam.key));
-    return order.filter(entry => entry.enabled && present.has(entry.key)).map(entry => entry.key);
+    return order
+        .filter(entry => entry.enabled && present.has(entry.key) && mayBeLive(liveness, entry.key))
+        .map(entry => entry.key);
 }
 
 /**
  * The camera after `currentKey` in the rotation, wrapping. A `currentKey` that was unplugged or
  * disabled still marks its place in the order, so the next one after that place is chosen; with no
- * `currentKey` it is the first in the rotation. null when no present camera is enabled.
+ * `currentKey` it is the first in the rotation. null when the rotation is empty.
  */
-export function nextCameraKey(order, cameras, currentKey) {
-    const rotation = rotationKeys(order, cameras);
+export function nextCameraKey(order, cameras, currentKey, liveness = new Map()) {
+    const rotation = rotationKeys(order, cameras, liveness);
     if (rotation.length === 0) return null;
     const place = order.findIndex(entry => entry.key === currentKey);
     if (place === -1) return rotation[0];
@@ -58,15 +66,45 @@ export function nextCameraKey(order, cameras, currentKey) {
     return after.find(entry => rotation.includes(entry.key)).key;
 }
 
-/** The camera to show after the list or the order changed: `currentKey` while it stays in the rotation, else the next. */
-export function cameraToShow(order, cameras, currentKey) {
-    return rotationKeys(order, cameras).includes(currentKey) ? currentKey : nextCameraKey(order, cameras, currentKey);
+/** The camera to show after the list, the order or a verdict changed: `currentKey` while it stays in the rotation, else the next. */
+export function cameraToShow(order, cameras, currentKey, liveness = new Map()) {
+    return rotationKeys(order, cameras, liveness).includes(currentKey)
+        ? currentKey
+        : nextCameraKey(order, cameras, currentKey, liveness);
 }
 
-/** The present cameras in order, each with its enabled flag, as the panel lists them. */
-export function orderedCameras(order, cameras) {
+/** The rotation starting at `key` (or after its place when it is out), wrapping: the cameras to try in turn. */
+export function rotationFrom(order, cameras, key, liveness = new Map()) {
+    const rotation = rotationKeys(order, cameras, liveness);
+    const first = rotation.includes(key) ? key : nextCameraKey(order, cameras, key, liveness);
+    const start = rotation.indexOf(first);
+    return start === -1 ? [] : [...rotation.slice(start), ...rotation.slice(0, start)];
+}
+
+/** The rotation in startup preference (Iriun, then StreamCam, then the rest in panel order): the cameras startup tries in turn. */
+export function startupKeys(order, cameras, liveness = new Map()) {
+    const labels = new Map(cameras.map(cam => [cam.key, cam.label || cam.key]));
+    return rotationKeys(order, cameras, liveness).sort((a, b) => byPreference(labels.get(a), labels.get(b)));
+}
+
+/** Enabled present cameras other than `activeKey` that a background probe should check: never probed, or last found not live. */
+export function camerasToProbe(order, cameras, activeKey, liveness) {
+    const present = new Set(cameras.map(cam => cam.key));
+    return order
+        .filter(entry => entry.enabled && present.has(entry.key) && entry.key !== activeKey)
+        .filter(entry => liveness.get(entry.key)?.live !== true)
+        .map(entry => entry.key);
+}
+
+/** The present cameras in order as the panel lists them: enabled flag, and `live` true, false or null (not probed). */
+export function orderedCameras(order, cameras, liveness = new Map()) {
     const byKey = new Map(cameras.map(cam => [cam.key, cam]));
-    return order.filter(entry => byKey.has(entry.key)).map(entry => ({ ...byKey.get(entry.key), enabled: entry.enabled }));
+    return order.filter(entry => byKey.has(entry.key)).map(entry => ({
+        ...byKey.get(entry.key),
+        enabled: entry.enabled,
+        live: liveness.get(entry.key)?.live ?? null,
+        reason: liveness.get(entry.key)?.reason ?? null,
+    }));
 }
 
 export function setCameraEnabled(order, key, enabled) {
