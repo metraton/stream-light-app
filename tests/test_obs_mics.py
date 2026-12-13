@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -53,7 +54,8 @@ class RecordingClient:
         if request_type == 'GetInputMute':
             return {'inputMuted': muted}
         if request_type == 'SetInputVolume':
-            self.inputs[data['inputName']] = (kind, 10 ** (data['inputVolumeDb'] / 20), muted)
+            mul = data['inputVolumeMul'] if 'inputVolumeMul' in data else 10 ** (data['inputVolumeDb'] / 20)
+            self.inputs[data['inputName']] = (kind, mul, muted)
         if request_type == 'SetInputMute':
             self.inputs[data['inputName']] = (kind, mul, data['inputMuted'])
         return {}
@@ -184,11 +186,42 @@ class FaderTest(TempFilesMixin, unittest.TestCase):
         fader.press(-1)
         self.run_fade(fader)
         self.assertEqual(self.client.requests[-2:], [
-            ('SetInputVolume', {'inputName': 'Mic/Aux', 'inputVolumeDb': SILENT_DB}),
+            ('SetInputVolume', {'inputName': 'Mic/Aux', 'inputVolumeMul': 0.0}),
             ('SetInputMute', {'inputName': 'Mic/Aux', 'inputMuted': True}),
         ])
+        self.assertEqual(self.client.inputs['Mic/Aux'], ('wasapi_input_capture', 0.0, True))
         self.assertEqual(fader.state()['position'], SILENT)
         self.assertIsNone(fader.state()['mics'][0]['levelDb'])
+
+    def test_a_mic_moved_in_obs_by_hand_moves_the_shared_position(self):
+        self.ceilings.write_text(json.dumps({'ceilings': {'Mic/Aux': 0.0}}))
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(-3), True)})
+        self.assertEqual(fader.state()['position'], SILENT)
+        self.client.inputs['Mic/Aux'] = ('wasapi_input_capture', db_to_mul(-3), False)
+        fader.refresh()
+        self.assertEqual(fader.state()['position'], STEPS - 1)
+        fader.press(-1)
+        self.run_fade(fader)
+        self.assertEqual(self.level('Mic/Aux'), -6.0)
+
+    def test_a_mic_left_silent_but_unmuted_is_muted_at_true_zero(self):
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(SILENT_DB), False)})
+        self.assertEqual(self.client.inputs['Mic/Aux'], ('wasapi_input_capture', 0.0, True))
+        self.assertEqual(fader.state()['position'], SILENT)
+
+    def test_each_press_logs_its_direction_and_resulting_level(self):
+        self.ceilings.write_text(json.dumps({'ceilings': {'Mic/Aux': 0.0}}))
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(-27), False)})
+        with self.assertLogs('mics', logging.INFO) as logged:
+            fader.press(1)
+            self.run_fade(fader)
+            fader.press(-1)
+            fader.press(-1)
+        self.assertEqual(logged.output, [
+            'INFO:mics:mic key up: 2/10 -> Mic/Aux -24.0 dB',
+            'INFO:mics:mic key down: 1/10 -> Mic/Aux -27.0 dB',
+            'INFO:mics:mic key down: 0/10 -> Mic/Aux muted',
+        ])
 
     def test_raising_the_installers_muted_mic_at_0_unmutes_it_first(self):
         fader = self.fader({'Mic/Aux': ('wasapi_input_capture', 0.0, True)})
@@ -365,6 +398,29 @@ class MockObsWebsocketTest(TempFilesMixin, unittest.TestCase):
         self.assertEqual(self.obs.client.inputs['Application Audio Capture (BETA)'],
                          MockObs.INPUTS['Application Audio Capture (BETA)'])
         self.assertEqual(last, {'Mic/Aux': 0.0, 'Iriun Webcam mic': -6.0})
+
+    def test_the_running_fader_ends_the_bottom_step_at_true_zero_and_muted(self):
+        fader = MicFader(self.states.append, self.config, self.ceilings).start()
+        self.addCleanup(fader.stop)
+        deadline = time.monotonic() + 5
+        while fader.state()['position'] != STEPS and time.monotonic() < deadline:
+            time.sleep(0.05)
+        for _ in range(STEPS):
+            self.assertTrue(fader.press(-1))
+        while not all(mic['muted'] for mic in fader.state()['mics']) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.2)
+
+        iriun = [(kind, data) for kind, data in self.obs.client.requests
+                 if kind.startswith('Set') and data['inputName'] == 'Iriun Webcam mic']
+        print(f'\n  last requests for Iriun Webcam mic: {iriun[-2:]}', end='')
+        self.assertEqual(iriun[-2:], [
+            ('SetInputVolume', {'inputName': 'Iriun Webcam mic', 'inputVolumeMul': 0.0}),
+            ('SetInputMute', {'inputName': 'Iriun Webcam mic', 'inputMuted': True}),
+        ])
+        self.assertEqual(self.obs.client.inputs['Iriun Webcam mic'], ('wasapi_input_capture', 0.0, True))
+        self.assertEqual(self.obs.client.sent('SetInputMute'),
+                         [{'inputName': 'Iriun Webcam mic', 'inputMuted': True}])
 
     def test_a_wrong_password_is_reported_and_keys_do_nothing(self):
         self.obs.password = 'another-password'

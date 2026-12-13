@@ -65,7 +65,13 @@ def mul_to_db(mul):
 
 
 def is_audible(volume_db, muted):
-    return not muted and volume_db is not None and volume_db > SILENT_DB
+    return not muted and volume_db is not None and volume_db > SILENT_DB + 0.5
+
+
+def silence_commands(name):
+    """The bottom of the range: true zero (OBS's -inf dB, not its -100 dB slider end), then muted."""
+    return [('SetInputVolume', {'inputName': name, 'inputVolumeMul': 0.0}),
+            ('SetInputMute', {'inputName': name, 'inputMuted': True})]
 
 
 def capture_ceiling(volume_db, muted, stored, at_top):
@@ -308,6 +314,12 @@ class MicFader:
             self._restart_fade(now)
             self._position = step_position(self._position, direction)
             self._raising = direction > 0
+            position, target = self._position, offset_db(self._position)
+            silent = [target <= SILENT_DB or (mic.muted and direction < 0) for mic in self._mics.values()]
+            levels = ', '.join(
+                f'{mic.name} {"muted" if muted else f"{level_db(mic.ceiling, target):.1f} dB"}'
+                for mic, muted in zip(self._mics.values(), silent))
+        log.info('mic key %s: %d/%d -> %s', 'up' if direction > 0 else 'down', position, STEPS, levels or 'no mics')
         self._wake.set()
         return True
 
@@ -356,6 +368,7 @@ class MicFader:
                     else:
                         self.refresh()
                 except ObsError as error:
+                    log.warning('OBS request failed (%s); reconnecting', error)
                     self._disconnect(error.status)
             self._wake.wait(TICK_SECONDS if self._fading() else REFRESH_SECONDS)
             self._wake.clear()
@@ -382,14 +395,13 @@ class MicFader:
                     mic.muted = False
                 if mic.muted:
                     continue
-                offset = fade_offset(mic.fade_from, target, elapsed)
-                if offset != mic.offset:
-                    commands.append(('SetInputVolume', {'inputName': mic.name,
-                                                        'inputVolumeDb': round(level_db(mic.ceiling, offset), 2)}))
-                mic.offset = offset
+                previous, mic.offset = mic.offset, fade_offset(mic.fade_from, target, elapsed)
                 if done and target <= SILENT_DB:
-                    commands.append(('SetInputMute', {'inputName': mic.name, 'inputMuted': True}))
+                    commands += silence_commands(mic.name)
                     mic.muted = True
+                elif mic.offset != previous:
+                    commands.append(('SetInputVolume', {'inputName': mic.name,
+                                                        'inputVolumeDb': round(level_db(mic.ceiling, mic.offset), 2)}))
             if done:
                 self._fade_started = None
         for request_type, data in commands:
@@ -422,10 +434,17 @@ class MicFader:
                 mics[name] = Mic(name, ceiling, offset, muted, offset)
             added = sorted(set(mics) - set(self._mics))
             self._mics = mics
-            if self._position is None:
-                self._position = max((nearest_position(mic.offset) for mic in mics.values()), default=SILENT)
+            # Re-read every time: a mic muted, unmuted or moved in OBS by hand moves the shared position too.
+            self._position = max((nearest_position(mic.offset) for mic in mics.values()), default=SILENT)
+            unmuted_silent = [mic for mic in mics.values() if not mic.muted and mic.offset <= SILENT_DB]
+            for mic in unmuted_silent:
+                mic.muted = True
         if added:
             log.info('OBS mics controlled: %s', ', '.join(sorted(mics)))
+        for mic in unmuted_silent:
+            log.info('%s is silent but not muted in OBS; muting it', mic.name)
+            for request_type, data in silence_commands(mic.name):
+                self._client.request(request_type, data)
         self._publish()
 
     def _fading(self):

@@ -189,16 +189,18 @@ A set starts with the DJ talking on the mic and ends with only the music (the re
 ' or ¿ pressed -> resolveShortcut -> POST /mic {"step": -1 | 1} -> serve.py (409 and nothing happens while OBS is out of reach)
   -> every mic input fades together from where it is now (a press mid-fade reverses from the current level)
        position 10 = each mic at its own Máximo, each press 3 dB lower ... position 1 = Máximo - 27 dB
-       position 0  = -100 dB, then muted; the next ¿ unmutes and fades in from silence to Máximo - 27 dB
-  -> SetInputVolume every 25 ms of the fade, SetInputMute at the bottom
-every 2 s while idle: GetInputList, GetInputVolume, GetInputMute -> the panel's Micrófonos section
+       position 0  = faded to -100 dB, then volume 0 (-inf dB) and muted; the next ¿ unmutes and fades in from silence to Máximo - 27 dB
+  -> SetInputVolume every 25 ms of the fade, SetInputVolume 0 + SetInputMute at the bottom
+  -> serve.py prints one line per press: "mic key down: 3/10 -> Mic/Aux -21.0 dB" (or "muted")
+every 2 s while idle: GetInputList, GetInputVolume, GetInputMute -> the shared position and the panel's Micrófonos section
+  a mic found at -100 dB or below but not muted is set to 0 and muted
 ```
 
 - Which inputs: every input whose kind is a microphone capture (`wasapi_input_capture` on Windows, `MIC_KINDS` in `obs_mics.py`), so Mic/Aux, an Iriun or webcam mic and any mic added later are all faded, each below its own Máximo. Application audio (`wasapi_process_output_capture`, the rekordbox music), desktop audio and browser or media sources are never touched. The input list is read again every 2 s.
 - Máximo is each mic's ceiling, shown and editable in the panel's Micrófonos section (dB), and kept by input name in `%USERPROFILE%\.stream-light-mics.json`, so a restart in the middle of a fade does not take the faded level as the new top. A mic first seen at a level above silence takes that level as its Máximo; one first seen at 0 or muted (the installer creates Mic/Aux muted at 0) starts at 0 dB. Moving a mic's fader in OBS while the keys are at the top, or above its Máximo at any position, makes that level the new Máximo.
-- A muted mic stays muted until `¿`: pressing down never unmutes anything.
+- A muted mic stays muted until `¿`: pressing down never unmutes anything. Muting, unmuting or moving a mic in OBS by hand moves the shared position with it (the loudest mic decides), so the next press steps from what OBS shows.
 - The password is read from OBS's own `%APPDATA%\obs-studio\plugin_config\obs-websocket\config.json` each time `serve.py` connects. It goes only into obs-websocket's login message: it is never printed, logged, sent to the page or written anywhere. `tests/test_obs_mics.py` checks that against a mock obs-websocket server.
-- When OBS is closed, its WebSocket server is off or the password is refused, the keys do nothing, the panel's Micrófonos section says which, and `serve.py` keeps retrying every 2 s; nothing else is affected. Connection changes print as `[mic-fader]` log lines.
+- When OBS is closed, its WebSocket server is off or the password is refused, the keys do nothing, the panel's Micrófonos section says which, and `serve.py` keeps retrying every 2 s; nothing else is affected. Connection changes and failed requests print as `[mic-fader]` log lines.
 
 In OBS, once: Tools > WebSocket Server Settings > Enable WebSocket server, with authentication on (any password; nothing has to be copied anywhere for the mic keys). Port 4455 is the default; another port is read from the same file.
 
