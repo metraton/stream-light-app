@@ -84,29 +84,51 @@ def db_to_mul(db):
     return 10 ** (db / 20)
 
 
+def step_db(ceiling, position):
+    return round(obs_mics.mic_level_db(ceiling, position), 2)
+
+
 class FadeMathTest(unittest.TestCase):
-    def test_positions_are_3_db_steps_below_the_ceiling_and_silent_at_the_bottom(self):
-        self.assertEqual(obs_mics.offset_db(STEPS), 0)
-        self.assertEqual(obs_mics.offset_db(STEPS - 1), -3)
-        self.assertEqual(obs_mics.offset_db(1), -27)
-        self.assertEqual(obs_mics.offset_db(SILENT), SILENT_DB)
+    def test_the_slider_curve_matches_obs(self):
+        """Points of libobs' OBS_FADER_LOG: 0 dB full, -96 dB empty, half the slider at about -18.7 dB."""
+        self.assertEqual(obs_mics.fader_deflection(0.0), 1.0)
+        self.assertEqual(obs_mics.fader_deflection(-96.0), 0.0)
+        self.assertAlmostEqual(obs_mics.fader_db(0.5), -18.74, places=2)
+        for db in (-60.0, -27.0, -3.7):
+            self.assertAlmostEqual(obs_mics.fader_db(obs_mics.fader_deflection(db)), db, places=9)
+
+    def test_ten_presses_from_mute_to_the_ceiling_move_the_slider_equal_distances(self):
+        ceiling = -3.7
+        levels = [obs_mics.mic_level_db(ceiling, position) for position in range(SILENT, STEPS + 1)]
+        print('\n  levels mute->ceiling -3.7: ' + ', '.join(f'{level:.1f}' for level in levels), end='')
+        self.assertEqual(levels[0], -math.inf)
+        self.assertAlmostEqual(levels[1], -60.0, places=6)
+        self.assertAlmostEqual(levels[STEPS], ceiling, places=6)
+        steps = [obs_mics.fader_deflection(b) - obs_mics.fader_deflection(a) for a, b in zip(levels[1:], levels[2:])]
+        self.assertTrue(all(abs(step - steps[0]) < 1e-9 for step in steps), steps)
+        self.assertTrue(all(a < b for a, b in zip(levels, levels[1:])))
+
+    def test_positions_and_levels_invert(self):
+        for ceiling in (0.0, -3.7, -20.0):
+            for position in (0.5, 1, 4.25, STEPS):
+                level = obs_mics.mic_level_db(ceiling, position)
+                self.assertAlmostEqual(obs_mics.mic_position(ceiling, level), position, places=6)
 
     def test_a_press_moves_one_position_and_stops_at_both_ends(self):
         self.assertEqual(obs_mics.step_position(5, -1), 4)
         self.assertEqual(obs_mics.step_position(SILENT, -1), SILENT)
         self.assertEqual(obs_mics.step_position(STEPS, 1), STEPS)
 
-    def test_a_fade_is_linear_in_db_over_half_a_second(self):
+    def test_a_fade_is_linear_along_the_slider_over_half_a_second(self):
         self.assertEqual(obs_mics.FADE_SECONDS, 0.5)
-        self.assertEqual(obs_mics.fade_offset(0, -3, 0), 0)
-        self.assertAlmostEqual(obs_mics.fade_offset(0, -3, 0.25), -1.5)
-        self.assertEqual(obs_mics.fade_offset(0, -3, 0.5), -3)
-        self.assertEqual(obs_mics.fade_offset(0, -3, 9), -3)
+        self.assertEqual(obs_mics.fade_position(10, 9, 0), 10)
+        self.assertAlmostEqual(obs_mics.fade_position(10, 9, 0.25), 9.5)
+        self.assertEqual(obs_mics.fade_position(10, 9, 0.5), 9)
+        self.assertEqual(obs_mics.fade_position(10, 9, 9), 9)
 
-    def test_levels_stay_inside_the_range_obs_accepts(self):
-        self.assertEqual(obs_mics.level_db(-6, -3), -9)
-        self.assertEqual(obs_mics.level_db(0, SILENT_DB), SILENT_DB)
-        self.assertEqual(obs_mics.level_db(20, 10), 26)
+    def test_volume_requests_stay_inside_the_range_obs_accepts(self):
+        self.assertTrue(SILENT_DB <= obs_mics.volume_request('m', 0.0, 0.0001)[1]['inputVolumeDb'] <= -95.9)
+        self.assertEqual(obs_mics.volume_request('m', 0.0, STEPS)[1]['inputVolumeDb'], 0.0)
 
     def test_the_authentication_string_matches_the_dock_vector(self):
         """Same inputs and expected value as tests/test_stream_health.mjs, so both clients agree."""
@@ -133,11 +155,14 @@ class CeilingCaptureTest(unittest.TestCase):
     def test_at_the_top_a_level_moved_in_obs_becomes_the_ceiling(self):
         self.assertEqual(self.capture(-4.0, False, 0.0, True), -4.0)
 
-    def test_starting_position_is_the_loudest_audible_mic(self):
-        self.assertEqual(obs_mics.nearest_position(0.0), STEPS)
-        self.assertEqual(obs_mics.nearest_position(-9.2), STEPS - 3)
-        self.assertEqual(obs_mics.nearest_position(-60.0), 1)
-        self.assertEqual(obs_mics.nearest_position(SILENT_DB), SILENT)
+    def test_a_ceiling_is_never_below_the_first_step(self):
+        self.assertEqual(self.capture(-80.0, False, None, False), obs_mics.FIRST_STEP_DB)
+
+    def test_an_observed_position_rounds_to_the_nearest_press(self):
+        self.assertEqual(obs_mics.nearest_position(float(STEPS)), STEPS)
+        self.assertEqual(obs_mics.nearest_position(7.2), 7)
+        self.assertEqual(obs_mics.nearest_position(0.3), 1)
+        self.assertEqual(obs_mics.nearest_position(SILENT), SILENT)
 
 
 class FaderTest(TempFilesMixin, unittest.TestCase):
@@ -162,14 +187,14 @@ class FaderTest(TempFilesMixin, unittest.TestCase):
         _, mul, muted = self.client.inputs[name]
         return None if muted else round(20 * math.log10(mul), 2)
 
-    def test_each_press_fades_3_db_over_half_a_second_without_jumps(self):
+    def test_each_press_fades_one_step_over_half_a_second_without_jumps(self):
         fader = self.fader({'Mic/Aux': ('wasapi_input_capture', 1.0, False)})
         self.assertTrue(fader.press(-1))
         self.run_fade(fader)
         volumes = [d['inputVolumeDb'] for d in self.client.sent('SetInputVolume')]
-        self.assertEqual(volumes[-1], -3.0)
+        self.assertEqual(volumes[-1], step_db(0.0, STEPS - 1))
         self.assertEqual(len(volumes), 8)
-        self.assertTrue(all(b < a and a - b <= 0.38 for a, b in zip([0.0] + volumes, volumes)), volumes)
+        self.assertTrue(all(b < a for a, b in zip([0.0] + volumes, volumes)), volumes)
 
     def test_mics_fade_together_each_below_its_own_ceiling(self):
         fader = self.fader({
@@ -178,11 +203,12 @@ class FaderTest(TempFilesMixin, unittest.TestCase):
         })
         fader.press(-1)
         self.run_fade(fader)
-        self.assertEqual((self.level('Mic/Aux'), self.level('Iriun mic')), (-9.0, -3.0))
+        self.assertEqual((self.level('Mic/Aux'), self.level('Iriun mic')),
+                         (step_db(-6.0, STEPS - 1), step_db(0.0, STEPS - 1)))
 
     def test_the_bottom_is_muted(self):
         self.ceilings.write_text(json.dumps({'ceilings': {'Mic/Aux': 0.0}}))
-        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(-27), False)})
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(-60), False)})
         fader.press(-1)
         self.run_fade(fader)
         self.assertEqual(self.client.requests[-2:], [
@@ -199,10 +225,10 @@ class FaderTest(TempFilesMixin, unittest.TestCase):
         self.assertEqual(fader.state()['position'], SILENT)
         self.client.inputs['Mic/Aux'] = ('wasapi_input_capture', db_to_mul(-3), False)
         fader.refresh()
-        self.assertEqual(fader.state()['position'], STEPS - 1)
+        self.assertEqual(fader.state()['position'], 8)
         fader.press(-1)
         self.run_fade(fader)
-        self.assertEqual(self.level('Mic/Aux'), -6.0)
+        self.assertEqual(self.level('Mic/Aux'), step_db(0.0, 7))
 
     def test_a_mic_left_silent_but_unmuted_is_muted_at_true_zero(self):
         fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(SILENT_DB), False)})
@@ -211,33 +237,35 @@ class FaderTest(TempFilesMixin, unittest.TestCase):
 
     def test_each_press_logs_its_direction_and_resulting_level(self):
         self.ceilings.write_text(json.dumps({'ceilings': {'Mic/Aux': 0.0}}))
-        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(-27), False)})
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(-60), False)})
+        key = '"\'" Minus vk=0xDB scan=0x0C hook'
         with self.assertLogs('mics', logging.INFO) as logged:
-            fader.press(1)
+            fader.press(1, '"¿" Equal vk=0xDD scan=0x0D hook')
             self.run_fade(fader)
-            fader.press(-1)
-            fader.press(-1)
+            fader.press(-1, key)
+            fader.press(-1, key)
         self.assertEqual(logged.output, [
-            'INFO:mics:mic key up: 2/10 -> Mic/Aux -24.0 dB',
-            'INFO:mics:mic key down: 1/10 -> Mic/Aux -27.0 dB',
-            'INFO:mics:mic key down: 0/10 -> Mic/Aux muted',
+            f'INFO:mics:mic key up ["¿" Equal vk=0xDD scan=0x0D hook]: 2/10 -> Mic/Aux {step_db(0.0, 2):.1f} dB',
+            f'INFO:mics:mic key down [{key}]: 1/10 -> Mic/Aux -60.0 dB',
+            f'INFO:mics:mic key down [{key}]: 0/10 -> Mic/Aux muted',
         ])
 
-    def test_raising_the_installers_muted_mic_at_0_unmutes_it_first(self):
+    def test_the_first_press_up_from_mute_is_near_silent(self):
         fader = self.fader({'Mic/Aux': ('wasapi_input_capture', 0.0, True)})
         self.assertEqual(fader.state()['mics'], [
-            {'name': 'Mic/Aux', 'levelDb': None, 'ceilingDb': 0.0, 'muted': True}])
+            {'name': 'Mic/Aux', 'levelDb': None, 'ceilingDb': 0.0, 'fill': 0.0, 'muted': True}])
         fader.press(1)
         self.run_fade(fader)
         self.assertEqual(self.client.requests[0], ('SetInputMute', {'inputName': 'Mic/Aux', 'inputMuted': False}))
-        self.assertEqual(self.level('Mic/Aux'), -27.0)
+        self.assertEqual(self.level('Mic/Aux'), -60.0)
+        self.assertEqual(fader.state()['mics'][0]['fill'], 0.1)
 
     def test_up_during_a_down_fade_reverses_from_the_current_level(self):
         fader = self.fader({'Mic/Aux': ('wasapi_input_capture', 1.0, False)})
         fader.press(-1)
         self.run_fade(fader, 0.25)
         midway = self.level('Mic/Aux')
-        self.assertAlmostEqual(midway, -1.5, places=1)
+        self.assertEqual(midway, step_db(0.0, STEPS - 0.5))
         self.client.requests.clear()
         fader.press(1)
         self.run_fade(fader)
@@ -508,6 +536,30 @@ class HookKeyMappingTest(unittest.TestCase):
         self.assertEqual(described[(0x0D, 'none')]['key'], '¿')
         self.assertEqual(described[(0x0D, 'none')]['code'], 'Equal')
         self.assertEqual((described[(0x0C, 'shift')]['key'], described[(0x0D, 'shift')]['key']), ('?', '¡'))
+
+    def test_a_layout_the_user_did_not_set_up_is_not_used_to_read_keys(self):
+        latam_es, latam_en, us = 0x080A080A, 0x080A0409, 0x04090409
+        loaded = [latam_es, latam_en, us]
+        self.assertEqual(serve.typing_layout(us, loaded, frozenset({0x080A})), latam_es)
+        self.assertEqual(serve.typing_layout(latam_en, loaded, frozenset({0x080A})), latam_en)
+        self.assertEqual(serve.typing_layout(us, loaded, frozenset({0x0409})), us)
+        self.assertEqual(serve.typing_layout(us, loaded, frozenset()), us)
+
+    def test_whatever_layout_is_focused_the_mic_keys_are_the_two_right_of_0(self):
+        """On this PC: Preload lists only Latin American (080a), yet US 0x04090409 is loaded too."""
+        configured = serve.configured_layout_ids()
+        if LATAM_LANGUAGE not in configured:
+            self.skipTest('the Latin American layout is not configured for this user')
+        loaded = serve.loaded_layouts()
+        for focused in loaded:
+            layout = serve.typing_layout(focused, loaded, configured)
+            keys = {k['code']: k['key'] for k in (serve.describe_keystroke(scan, 'none', layout)
+                                                    for scan in serve.SCAN_TO_CODE) if k}
+            print(f'\n  focused {focused:#010x} -> read with {layout:#010x}: Minus={keys["Minus"]!r} '
+                  f'Equal={keys["Equal"]!r} BracketLeft={keys["BracketLeft"]!r} Quote={keys["Quote"]!r}', end='')
+            self.assertEqual((keys['Minus'], keys['Equal']), ("'", '¿'))
+            self.assertEqual([code for code, key in keys.items() if key in ("'", '¿')], ['Minus', 'Equal'])
+            self.assertEqual((keys['BracketLeft'], keys['BracketRight']), ('Dead', '+'))
 
 
 if __name__ == '__main__':

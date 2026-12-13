@@ -94,7 +94,7 @@ Every row of the key grid has six keys and starts with None:
 | `+` / `´`, `0`, `P` | Other | BPM up/down by 1 (Shift: by 5; 60 to 200), next enabled camera (Shift+0 too), panel |
 | `8` / `Shift+8` | Efectos | turn the last chosen effect (any of the Efectos list) off or back on, with its params; nothing until one was chosen / turn on the next effect in list order (after VHS / CRT comes ASCII; from nothing, ASCII) with its defaults |
 | `9` | Text | fade the text overlay in or out (250 ms); Shift+9 stays unbound |
-| `'` / `¿` | Micrófonos | fade every OBS microphone down / up one 3 dB step (the two keys right of `0` on the Latin American layout; see "OBS microphones" below); Shift (`?`, `¡`) stays unbound |
+| `'` / `¿` | Micrófonos | fade every OBS microphone down / up one step of ten between mute and Máximo (the two keys right of `0` on the Latin American layout; see "OBS microphones" below); Shift (`?`, `¡`) stays unbound |
 
 Tempo follows the song: set the BPM to the track's (60 to 200 in whole beats, with `+` / `´` or the panel's BPM slider and number box), then press a color on a kick. A color press, live or as part of a cue commit that changes the colors, is the downbeat: the beat clock restarts so that press is beat 0 at the current BPM, and pattern, movement and glow all start their first step on it. Every layer counts its steps from that downbeat, so they stay aligned: a pattern, movement, glow or golpe change takes effect at once but its next step still lands on the beat grid, and only the next color press moves the downbeat.
 
@@ -183,21 +183,24 @@ clip saved, its name = local save time T, it holds [T - 90 s, T]
 
 ### OBS microphones
 
-A set starts with the DJ talking on the mic and ends with only the music (the rekordbox Application Audio Capture). `'` fades the microphones down and `¿` fades them up, one 3 dB step per press over 0.5 s, from the page or, in live mode, from any window. `serve.py` does the fading over obs-websocket (`obs_mics.py`); the page only posts the press to `/mic`.
+A set starts with the DJ talking on the mic and ends with only the music (the rekordbox Application Audio Capture). `'` fades the microphones down and `¿` fades them up, one step per press over 0.5 s, from the page or, in live mode, from any window. `serve.py` does the fading over obs-websocket (`obs_mics.py`); the page only posts the press to `/mic`.
 
 ```
-' or ¿ pressed -> resolveShortcut -> POST /mic {"step": -1 | 1} -> serve.py (409 and nothing happens while OBS is out of reach)
+' or ¿ pressed -> resolveShortcut -> POST /mic {"step": -1 | 1, "key": ...} -> serve.py (409 and nothing happens while OBS is out of reach)
   -> every mic input fades together from where it is now (a press mid-fade reverses from the current level)
-       position 10 = each mic at its own Máximo, each press 3 dB lower ... position 1 = Máximo - 27 dB
-       position 0  = faded to -100 dB, then volume 0 (-inf dB) and muted; the next ¿ unmutes and fades in from silence to Máximo - 27 dB
+       10 positions, equally spaced along OBS's own mixer slider (its log fader curve), so each press moves the slider the same distance:
+       position 10 = each mic at its own Máximo ... position 1 = -60 dB
+       e.g. Máximo -3.7 dB: -60.0, -47.3, -37.1, -28.8, -22.1, -16.7, -12.4, -8.9, -6.0, -3.7
+       position 0  = faded to the slider's far left, then volume 0 (-inf dB) and muted; the next ¿ unmutes and fades in from silence to -60 dB
   -> SetInputVolume every 25 ms of the fade, SetInputVolume 0 + SetInputMute at the bottom
-  -> serve.py prints one line per press: "mic key down: 3/10 -> Mic/Aux -21.0 dB" (or "muted")
+  -> serve.py prints one line per press, with the key as read: mic key down ["'" Minus vk=0xDB scan=0x0C hook]: 3/10 -> Mic/Aux -37.1 dB (or "muted")
 every 2 s while idle: GetInputList, GetInputVolume, GetInputMute -> the shared position and the panel's Micrófonos section
-  a mic found at -100 dB or below but not muted is set to 0 and muted
+  a mic found at -99.5 dB or below but not muted is set to 0 and muted
 ```
 
 - Which inputs: every input whose kind is a microphone capture (`wasapi_input_capture` on Windows, `MIC_KINDS` in `obs_mics.py`), so Mic/Aux, an Iriun or webcam mic and any mic added later are all faded, each below its own Máximo. Application audio (`wasapi_process_output_capture`, the rekordbox music), desktop audio and browser or media sources are never touched. The input list is read again every 2 s.
-- Máximo is each mic's ceiling, shown and editable in the panel's Micrófonos section (dB), and kept by input name in `%USERPROFILE%\.stream-light-mics.json`, so a restart in the middle of a fade does not take the faded level as the new top. A mic first seen at a level above silence takes that level as its Máximo; one first seen at 0 or muted (the installer creates Mic/Aux muted at 0) starts at 0 dB. Moving a mic's fader in OBS while the keys are at the top, or above its Máximo at any position, makes that level the new Máximo.
+- Máximo is each mic's ceiling, shown and editable in the panel's Micrófonos section (dB), and kept by input name in `%USERPROFILE%\.stream-light-mics.json`, so a restart in the middle of a fade does not take the faded level as the new top. A mic first seen at a level above silence takes that level as its Máximo; one first seen at 0 or muted (the installer creates Mic/Aux muted at 0) starts at 0 dB. Moving a mic's fader in OBS while the keys are at the top, or above its Máximo at any position, makes that level the new Máximo. A Máximo is never below -60 dB, the first step.
+- The keys are `'` on the key right of `0` and `¿` on the next one, matched by the character typed and that physical key together. The hook reads characters with the focused window's keyboard layout only when it is one set up in Windows (`HKCU\Keyboard Layout\Preload`, through `Substitutes`); otherwise with the first set-up layout loaded. Programs can load a layout of their own (US English is loaded on the streaming PC though only Latin American is set up), and under US the key right of `Ñ` types `'`. `´` and `+` stay BPM.
 - A muted mic stays muted until `¿`: pressing down never unmutes anything. Muting, unmuting or moving a mic in OBS by hand moves the shared position with it (the loudest mic decides), so the next press steps from what OBS shows.
 - The password is read from OBS's own `%APPDATA%\obs-studio\plugin_config\obs-websocket\config.json` each time `serve.py` connects. It goes only into obs-websocket's login message: it is never printed, logged, sent to the page or written anywhere. `tests/test_obs_mics.py` checks that against a mock obs-websocket server.
 - When OBS is closed, its WebSocket server is off or the password is refused, the keys do nothing, the panel's Micrófonos section says which, and `serve.py` keeps retrying every 2 s; nothing else is affected. Connection changes and failed requests print as `[mic-fader]` log lines.

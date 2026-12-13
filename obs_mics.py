@@ -24,9 +24,9 @@ MIC_KINDS = frozenset({
     'wasapi_input_capture', 'coreaudio_input_capture', 'pulse_input_capture', 'alsa_input_capture',
 })
 
-STEP_DB = 3.0
 STEPS = 10
 SILENT = 0
+FIRST_STEP_DB = -60.0
 SILENT_DB = -100.0
 MAX_DB = 26.0
 DEFAULT_CEILING_DB = 0.0
@@ -35,12 +35,56 @@ TICK_SECONDS = 0.025
 REFRESH_SECONDS = 2.0
 SOCKET_TIMEOUT = 3.0
 
+# OBS's mixer slider (libobs obs-audio-controls.c, OBS_FADER_LOG): deflection 0..1 <-> dB, 1 = 0 dB, 0 = -inf.
+FADER_OFFSET_DB = 6.0
+FADER_RANGE_DB = 96.0
+FADER_OFFSET_VAL = -math.log10(FADER_OFFSET_DB)
+FADER_RANGE_VAL = -math.log10(FADER_RANGE_DB + FADER_OFFSET_DB)
 
-def offset_db(position):
-    """dB below each mic's ceiling at a fader position: STEPS is the ceiling, each step 3 dB lower, SILENT is -100 dB."""
+
+def fader_deflection(db):
+    """Where OBS's mixer slider sits for a volume in dB (0 = far left, 1 = 0 dB)."""
+    if db >= 0:
+        return 1.0
+    if db <= -FADER_RANGE_DB:
+        return 0.0
+    return (-math.log10(-db + FADER_OFFSET_DB) - FADER_RANGE_VAL) / (FADER_OFFSET_VAL - FADER_RANGE_VAL)
+
+
+def fader_db(deflection):
+    """The volume in dB at a slider deflection; -inf at 0."""
+    if deflection >= 1:
+        return 0.0
+    if deflection <= 0:
+        return -math.inf
+    span = FADER_RANGE_DB + FADER_OFFSET_DB
+    return -span * (span / FADER_OFFSET_DB) ** -deflection + FADER_OFFSET_DB
+
+
+def _deflections(ceiling):
+    """The slider deflections of the first step and of a mic's ceiling (above 0 dB the slider is full)."""
+    return fader_deflection(FIRST_STEP_DB), fader_deflection(min(max(ceiling, FIRST_STEP_DB), 0.0))
+
+
+def mic_level_db(ceiling, position):
+    """A mic's volume at a fader position (float): 0 silent, 1 at -60 dB, STEPS its ceiling, equal slider steps between."""
     if position <= SILENT:
-        return SILENT_DB
-    return -(STEPS - position) * STEP_DB
+        return -math.inf
+    first, top = _deflections(ceiling)
+    if position < 1:
+        deflection = first * position
+    else:
+        deflection = first + (top - first) * (position - 1) / (STEPS - 1)
+    return min(MAX_DB, fader_db(deflection) + max(ceiling, 0.0))
+
+
+def mic_position(ceiling, volume_db):
+    """The fader position (a float) at which a mic with that ceiling plays at volume_db; inverse of mic_level_db."""
+    first, top = _deflections(ceiling)
+    deflection = fader_deflection(volume_db - max(ceiling, 0.0))
+    if deflection < first:
+        return deflection / first
+    return 1 + (deflection - first) / (top - first) * (STEPS - 1) if top > first else STEPS
 
 
 def step_position(position, direction):
@@ -48,15 +92,16 @@ def step_position(position, direction):
     return max(SILENT, min(STEPS, position + direction))
 
 
-def fade_offset(start, end, elapsed, duration=FADE_SECONDS):
-    """The offset a fade from start to end has reached after elapsed seconds, linear in dB."""
+def fade_position(start, end, elapsed, duration=FADE_SECONDS):
+    """The position a fade from start to end has reached after elapsed seconds, linear along the slider."""
     progress = 1.0 if duration <= 0 else max(0.0, min(1.0, elapsed / duration))
     return start + (end - start) * progress
 
 
-def level_db(ceiling, offset):
-    """The OBS volume for a mic at an offset below its ceiling, inside the range SetInputVolume accepts."""
-    return max(SILENT_DB, min(MAX_DB, ceiling + offset))
+def volume_request(name, ceiling, position):
+    """The SetInputVolume for a mic at a fader position, clamped to the -100 dB that obs-websocket accepts."""
+    return ('SetInputVolume', {'inputName': name,
+                               'inputVolumeDb': round(max(SILENT_DB, mic_level_db(ceiling, position)), 2)})
 
 
 def mul_to_db(mul):
@@ -78,21 +123,22 @@ def capture_ceiling(volume_db, muted, stored, at_top):
     """The ceiling to keep: the stored one unless OBS shows the mic louder or, at the top, at another level."""
     audible = is_audible(volume_db, muted)
     if stored is None:
-        return volume_db if audible else DEFAULT_CEILING_DB
+        return max(volume_db, FIRST_STEP_DB) if audible else DEFAULT_CEILING_DB
     if audible and (volume_db > stored or at_top):
-        return volume_db
+        return max(volume_db, FIRST_STEP_DB)
     return stored
 
 
-def observed_offset(volume_db, muted, ceiling):
-    return volume_db - ceiling if is_audible(volume_db, muted) else SILENT_DB
+def observed_position(volume_db, muted, ceiling):
+    """Where a mic sits on the fader as OBS reports it; SILENT when muted or at silence."""
+    return mic_position(ceiling, volume_db) if is_audible(volume_db, muted) else SILENT
 
 
-def nearest_position(offset):
-    """The fader position closest to an observed offset; SILENT only for silence."""
-    if offset <= SILENT_DB:
+def nearest_position(position):
+    """The press position closest to an observed one; SILENT only for silence."""
+    if position <= SILENT:
         return SILENT
-    return max(1, min(STEPS, STEPS + round(offset / STEP_DB)))
+    return max(1, min(STEPS, round(position)))
 
 
 def authentication(password, salt, challenge):
@@ -261,17 +307,17 @@ class ObsClient:
 
 @dataclass
 class Mic:
-    """One OBS mic input: its ceiling, where it is now relative to it, and where its current fade started."""
+    """One OBS mic input: its ceiling, its fader position now (a float) and where its current fade started."""
 
     name: str
     ceiling: float
-    offset: float
+    position: float
     muted: bool
     fade_from: float = 0.0
 
 
 class MicFader:
-    """Moves every mic input together, each at its own ceiling plus one shared offset; only its worker talks to OBS."""
+    """Moves every mic input together along one shared fader position, each up to its own ceiling; only its worker talks to OBS."""
 
     def __init__(self, on_state, settings_path=WEBSOCKET_CONFIG, ceilings_path=CEILINGS_FILE,
                  connect=ObsClient, clock=time.monotonic):
@@ -304,28 +350,33 @@ class MicFader:
         if client is not None:
             client.close()
 
-    def press(self, direction):
-        """Steps every mic one position (+1 louder, -1 quieter) from wherever its fade is now; False while OBS is out of reach."""
+    def press(self, direction, key='?'):
+        """Steps every mic one position (+1 louder, -1 quieter) from wherever its fade is now; False while OBS is out of reach.
+
+        `key` describes the keystroke that asked for it, for the log line only.
+        """
         with self._lock:
             if self._client is None or self._position is None:
                 self._wake.set()
+                log.info('mic key %s [%s]: ignored, OBS is out of reach', 'up' if direction > 0 else 'down', key)
                 return False
             now = self._clock()
             self._restart_fade(now)
             self._position = step_position(self._position, direction)
             self._raising = direction > 0
-            position, target = self._position, offset_db(self._position)
-            silent = [target <= SILENT_DB or (mic.muted and direction < 0) for mic in self._mics.values()]
+            position = self._position
             levels = ', '.join(
-                f'{mic.name} {"muted" if muted else f"{level_db(mic.ceiling, target):.1f} dB"}'
-                for mic, muted in zip(self._mics.values(), silent))
-        log.info('mic key %s: %d/%d -> %s', 'up' if direction > 0 else 'down', position, STEPS, levels or 'no mics')
+                f'{mic.name} muted' if position <= SILENT or (mic.muted and direction < 0)
+                else f'{mic.name} {mic_level_db(mic.ceiling, position):.1f} dB'
+                for mic in self._mics.values())
+        log.info('mic key %s [%s]: %d/%d -> %s', 'up' if direction > 0 else 'down', key, position, STEPS,
+                 levels or 'no mics')
         self._wake.set()
         return True
 
     def set_ceiling(self, name, ceiling_db):
         """Sets one mic's ceiling ("Máximo") and fades it to the shared position under the new ceiling."""
-        ceiling = max(SILENT_DB + STEP_DB, min(MAX_DB, float(ceiling_db)))
+        ceiling = max(FIRST_STEP_DB, min(MAX_DB, float(ceiling_db)))
         with self._lock:
             mic = self._mics.get(name)
             if mic is None:
@@ -333,10 +384,10 @@ class MicFader:
             now = self._clock()
             self._restart_fade(now)
             self._raising = False
-            level = level_db(mic.ceiling, mic.offset)
+            level = mic_level_db(mic.ceiling, mic.position)
             mic.ceiling = ceiling
-            if mic.offset > SILENT_DB:
-                mic.offset = mic.fade_from = level - ceiling
+            if mic.position > SILENT:
+                mic.position = mic.fade_from = mic_position(ceiling, level)
             self._stored[name] = ceiling
             self._save_ceilings()
         self._wake.set()
@@ -351,8 +402,10 @@ class MicFader:
                 'steps': STEPS,
                 'mics': [{
                     'name': mic.name,
-                    'levelDb': None if mic.offset <= SILENT_DB else round(level_db(mic.ceiling, mic.offset), 1),
+                    'levelDb': None if mic.muted or mic.position <= SILENT
+                    else round(max(SILENT_DB, mic_level_db(mic.ceiling, mic.position)), 1),
                     'ceilingDb': round(mic.ceiling, 1),
+                    'fill': 0.0 if mic.muted else round(max(0.0, mic.position) / STEPS, 3),
                     'muted': mic.muted,
                 } for mic in self._mics.values()],
             }
@@ -385,23 +438,22 @@ class MicFader:
             if not self._fading():
                 return
             now = self._clock()
-            target = offset_db(self._position)
+            target = self._position
             elapsed = now - self._fade_started
             done = elapsed >= FADE_SECONDS
             commands = []
             for mic in self._mics.values():
-                if mic.muted and self._raising and target > SILENT_DB:
+                if mic.muted and self._raising and target > SILENT:
                     commands.append(('SetInputMute', {'inputName': mic.name, 'inputMuted': False}))
                     mic.muted = False
                 if mic.muted:
                     continue
-                previous, mic.offset = mic.offset, fade_offset(mic.fade_from, target, elapsed)
-                if done and target <= SILENT_DB:
+                previous, mic.position = mic.position, fade_position(mic.fade_from, target, elapsed)
+                if done and target <= SILENT:
                     commands += silence_commands(mic.name)
                     mic.muted = True
-                elif mic.offset != previous:
-                    commands.append(('SetInputVolume', {'inputName': mic.name,
-                                                        'inputVolumeDb': round(level_db(mic.ceiling, mic.offset), 2)}))
+                elif mic.position != previous:
+                    commands.append(volume_request(mic.name, mic.ceiling, mic.position))
             if done:
                 self._fade_started = None
         for request_type, data in commands:
@@ -430,13 +482,13 @@ class MicFader:
                 if self._stored.get(name) != ceiling:
                     self._stored[name] = ceiling
                     self._save_ceilings()
-                offset = observed_offset(volume_db, muted, ceiling)
-                mics[name] = Mic(name, ceiling, offset, muted, offset)
+                position = observed_position(volume_db, muted, ceiling)
+                mics[name] = Mic(name, ceiling, position, muted, position)
             added = sorted(set(mics) - set(self._mics))
             self._mics = mics
             # Re-read every time: a mic muted, unmuted or moved in OBS by hand moves the shared position too.
-            self._position = max((nearest_position(mic.offset) for mic in mics.values()), default=SILENT)
-            unmuted_silent = [mic for mic in mics.values() if not mic.muted and mic.offset <= SILENT_DB]
+            self._position = max((nearest_position(mic.position) for mic in mics.values()), default=SILENT)
+            unmuted_silent = [mic for mic in mics.values() if not mic.muted and mic.position <= SILENT]
             for mic in unmuted_silent:
                 mic.muted = True
         if added:
@@ -453,12 +505,12 @@ class MicFader:
     def _restart_fade(self, now):
         """Starts a new fade from where every mic is at `now`, so a press mid-fade reverses from the current level."""
         if self._fading():
-            target = offset_db(self._position)
             elapsed = now - self._fade_started
             for mic in self._mics.values():
-                mic.offset = fade_offset(mic.fade_from, target, elapsed)
+                if not mic.muted:
+                    mic.position = fade_position(mic.fade_from, self._position, elapsed)
         for mic in self._mics.values():
-            mic.fade_from = mic.offset
+            mic.fade_from = mic.position
         self._fade_started = now
 
     def _try_connect(self):

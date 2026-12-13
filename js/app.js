@@ -637,8 +637,8 @@ export class StreamLightApp {
     }
 
     /** Keys ' and ¿: fade every OBS mic one step down (-1) or up (+1). */
-    stepMics(direction) {
-        return postMicStep(direction);
+    stepMics(direction, key) {
+        return postMicStep(direction, key);
     }
 
     setMicCeiling(name, db) {

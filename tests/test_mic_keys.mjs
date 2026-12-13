@@ -12,14 +12,23 @@ const keystroke = (key, code, shiftKey = false) => ({ id: `${code}/${shiftKey ? 
 
 function micApp() {
     const steps = [];
-    return { steps, stepMics: (direction) => steps.push(direction) };
+    return { steps, stepMics: (direction, key) => steps.push([direction, key]) };
 }
 
-test("' fades the mics down and ¿ fades them up", () => {
+test("' fades the mics down and ¿ fades them up, naming the keystroke for serve.py's log", () => {
     const app = micApp();
-    resolveShortcut(keystroke("'", 'Minus'))(app);
-    resolveShortcut(keystroke('¿', 'Equal'))(app);
-    assert.deepEqual(app.steps, [-1, 1]);
+    resolveShortcut({ ...keystroke("'", 'Minus'), vk: 0xDB, scan: 0x0C })(app);
+    resolveShortcut({ ...keystroke('¿', 'Equal'), keyCode: 0xDD })(app);
+    assert.deepEqual(app.steps, [[-1, `"'" Minus vk=0xDB scan=0x0C hook`], [1, '"¿" Equal vk=0xDD page']]);
+});
+
+test('´ and every other key that is not the plain \' or ¿ leaves the mics alone', () => {
+    for (const k of [keystroke('Dead', 'BracketLeft'), keystroke('´', 'BracketLeft'), keystroke('¨', 'BracketLeft', true),
+        keystroke('+', 'BracketRight'), keystroke('{', 'Quote'), keystroke('-', 'Minus'), keystroke('=', 'Equal'),
+        keystroke("'", 'Quote')]) {
+        const action = resolveShortcut(k);
+        if (action) action({ sequencer: { bpm: 120, setBPM() {} }, refreshPanel() {}, stepMics() { throw new Error(`${k.key} hit the mics`); } });
+    }
 });
 
 test('Shift on those keys (? and ¡) and Ctrl or Alt stay unbound', () => {
@@ -61,7 +70,7 @@ test('the app posts each step to serve.py as JSON', async () => {
         globalThis.fetch = realFetch;
     }
     assert.deepEqual(posted, [
-        ['/mic', 'application/json', { step: -1 }],
+        ['/mic', 'application/json', { step: -1, key: '?' }],
         ['/mic/ceiling', 'application/json', { input: 'Mic/Aux', db: -4 }],
     ]);
 });
@@ -69,8 +78,8 @@ test('the app posts each step to serve.py as JSON', async () => {
 const STATE = {
     status: 'connected', position: 9, steps: 10,
     mics: [
-        { name: 'Mic/Aux', levelDb: -3, ceilingDb: 0, muted: false },
-        { name: 'Iriun mic', levelDb: null, ceilingDb: -6, muted: true },
+        { name: 'Mic/Aux', levelDb: -3, ceilingDb: 0, fill: 0.9, muted: false },
+        { name: 'Iriun mic', levelDb: null, ceilingDb: -6, fill: 0, muted: true },
     ],
 };
 

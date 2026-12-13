@@ -12,6 +12,7 @@ It fades the OBS microphones on the page's mic keys over obs-websocket (obs_mics
 import argparse
 import ctypes
 import errno
+import functools
 import json
 import logging
 import os
@@ -21,6 +22,7 @@ import socket
 import subprocess
 import sys
 import threading
+import winreg
 from ctypes import wintypes
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -114,6 +116,8 @@ user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintyp
 user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 user32.GetKeyboardLayout.argtypes = [wintypes.DWORD]
 user32.GetKeyboardLayout.restype = ctypes.c_void_p
+user32.GetKeyboardLayoutList.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)]
+user32.GetKeyboardLayoutList.restype = ctypes.c_int
 user32.GetKeyState.argtypes = [ctypes.c_int]
 user32.GetKeyState.restype = ctypes.c_short
 user32.MapVirtualKeyExW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
@@ -137,10 +141,40 @@ def caps_lock_on():
     return bool(user32.GetKeyState(VK_CAPITAL) & 1)
 
 
+@functools.lru_cache(maxsize=1)
+def configured_layout_ids():
+    """The keyboard layout ids the user set up in Windows (HKCU Keyboard Layout Preload, through Substitutes)."""
+    def values(path):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                return dict(winreg.EnumValue(key, i)[:2] for i in range(winreg.QueryInfoKey(key)[1]))
+        except OSError:
+            return {}
+    substitutes = values(r'Keyboard Layout\Substitutes')
+    return frozenset(int(substitutes.get(klid, klid), 16) & 0xFFFF for klid in values(r'Keyboard Layout\Preload').values())
+
+
+def typing_layout(foreground, loaded, configured):
+    """The layout to read keys with: the focused window's when the user set it up, else the first loaded one that is."""
+    def layout_id(hkl):
+        return (hkl >> 16) & 0xFFFF
+    if not configured or layout_id(foreground) in configured:
+        return foreground
+    return next((hkl for hkl in loaded if layout_id(hkl) in configured), foreground)
+
+
+def loaded_layouts():
+    count = user32.GetKeyboardLayoutList(0, None)
+    layouts = (ctypes.c_void_p * count)()
+    user32.GetKeyboardLayoutList(count, layouts)
+    return [hkl for hkl in layouts if hkl]
+
+
 def foreground_layout():
-    """Returns the keyboard layout of the focused window, the one the user is typing with."""
+    """Returns the keyboard layout the user is typing with in the focused window."""
     thread_id = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
-    return user32.GetKeyboardLayout(thread_id)
+    foreground = user32.GetKeyboardLayout(thread_id) or 0
+    return typing_layout(foreground, loaded_layouts(), configured_layout_ids())
 
 
 def describe_keystroke(scan, modifiers, layout):
@@ -168,6 +202,8 @@ def describe_keystroke(scan, modifiers, layout):
         'shiftKey': modifiers == 'shift',
         'ctrlKey': False,
         'altKey': False,
+        'vk': vk,
+        'scan': scan,
     }
 
 
@@ -389,7 +425,9 @@ class Handler(SimpleHTTPRequestHandler):
         step = payload.get('step') if isinstance(payload, dict) else None
         if step not in (1, -1) or isinstance(step, bool):
             return 400
-        if self.mics is None or not self.mics.press(step):
+        key = payload.get('key')
+        key = key[:80] if isinstance(key, str) else '?'
+        if self.mics is None or not self.mics.press(step, key):
             return 409
         log.debug('POST /mic: step %+d', step)
         return 204

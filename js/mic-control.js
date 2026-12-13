@@ -20,11 +20,10 @@ export function micStatusText(state) {
     return `${text} · nivel ${state.position}/${state.steps}`;
 }
 
-/** A mic's level as the panel shows it: its label and how full its meter is (0 silent, 1 at its ceiling). */
+/** A mic's level as the panel shows it: its label and how full its meter is (0 silent, 1 at its ceiling, as OBS's slider). */
 export function micLevel(mic) {
     if (mic.levelDb === null || mic.muted) return { label: 'silencio', fill: 0 };
-    const below = Math.max(0, mic.ceilingDb - mic.levelDb);
-    return { label: `${mic.levelDb.toFixed(1)} dB`, fill: Math.max(0, 1 - below / 30) };
+    return { label: `${mic.levelDb.toFixed(1)} dB`, fill: mic.fill };
 }
 
 function post(path, body) {
@@ -35,9 +34,16 @@ function post(path, body) {
     }).catch((error) => console.warn(`[mics] POST ${path} failed`, error));
 }
 
+/** The keystroke as serve.py logs it: the character, the physical key and, when known, VK and scan code. */
+export function keyLabel(e) {
+    const hex = (n) => `0x${n.toString(16).toUpperCase().padStart(2, '0')}`;
+    if (e.scan !== undefined) return `${JSON.stringify(e.key)} ${e.code} vk=${hex(e.vk)} scan=${hex(e.scan)} hook`;
+    return `${JSON.stringify(e.key)} ${e.code}${e.keyCode ? ` vk=${hex(e.keyCode)}` : ''} page`;
+}
+
 /** One fade step for every OBS mic: +1 louder, -1 quieter. serve.py ignores it while OBS is out of reach. */
-export function postMicStep(direction) {
-    return post('/mic', { step: direction });
+export function postMicStep(direction, key = '?') {
+    return post('/mic', { step: direction, key });
 }
 
 /** Sets one mic's Máximo (its ceiling, in dB). */

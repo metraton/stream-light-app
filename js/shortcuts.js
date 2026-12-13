@@ -3,6 +3,7 @@
 
 import { GLOW_KEY_TO_MODE } from './glow-map.js';
 import { MOODS, MOOD_KEY_TO_NAME } from './mood-map.js';
+import { keyLabel } from './mic-control.js';
 
 const PATTERN_KEYS = { q: 'none', w: 'chase', e: 'carousel', r: 'mirror', t: 'fill', y: 'sparkle' };
 const MOVEMENT_KEYS = { a: 'none', s: 'expand', d: 'equalizer', f: 'wave', g: 'broken', h: 'shake', j: 'zoomPulse' };
@@ -148,9 +149,9 @@ export function resolveShortcut(e) {
         };
     }
 
-    // The two keys right of 0 on the Latin American layout (codes Minus and Equal); Shift ('?', '¡') stays unbound.
-    if (key === "'" && !shift && !ctrl && !alt) return (app) => app.stepMics(-1);
-    if (key === '¿' && !shift && !ctrl && !alt) return (app) => app.stepMics(1);
+    // The two keys right of 0 typing ' and ¿; under a stray US layout the key right of Ñ types ' and must not count.
+    if (key === "'" && e.code === 'Minus' && !shift && !ctrl && !alt) return (app) => app.stepMics(-1, keyLabel(e));
+    if (key === '¿' && e.code === 'Equal' && !shift && !ctrl && !alt) return (app) => app.stepMics(1, keyLabel(e));
 
     // F11 (fullscreen) and F12 (DevTools) stay unbound on purpose.
     if (keyLower === 'p') return (app) => app.togglePanel();
