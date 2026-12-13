@@ -148,6 +148,10 @@ export function resolveShortcut(e) {
         };
     }
 
+    // The two keys right of 0 on the Latin American layout (codes Minus and Equal); Shift ('?', '¡') stays unbound.
+    if (key === "'" && !shift && !ctrl && !alt) return (app) => app.stepMics(-1);
+    if (key === '¿' && !shift && !ctrl && !alt) return (app) => app.stepMics(1);
+
     // F11 (fullscreen) and F12 (DevTools) stay unbound on purpose.
     if (keyLower === 'p') return (app) => app.togglePanel();
 

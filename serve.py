@@ -6,6 +6,7 @@ needed) swallows every keystroke the page reports as bound and relays it to the
 page as a Server-Sent Event on /events. Standard library only; Windows only.
 Only one instance runs at a time: a second one finds the port taken and exits.
 With requirements.txt installed it also names new OBS clips (clip_naming.py).
+It fades the OBS microphones on the page's mic keys over obs-websocket (obs_mics.py).
 """
 
 import argparse
@@ -26,6 +27,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from clip_naming import start_clip_namer
+from obs_mics import MicFader
 
 ROOT = Path(__file__).resolve().parent
 HOST = '127.0.0.1'
@@ -193,12 +195,15 @@ class Bridge:
         self._subscriber = None
         self._bound = frozenset()
         self.live = False
+        self.mics = None
 
     def subscribe(self):
-        """Makes a page the bridge's only subscriber; its queue starts with the live state and the candidate keystrokes."""
+        """Makes a page the bridge's only subscriber; its queue starts with the live state, the candidate keystrokes and the mic state."""
         events = queue.Queue()
         events.put(('live', {'live': self.live}))
         events.put(('candidates', self._list_candidates()))
+        if self.mics is not None:
+            events.put(('mics', self.mics))
         with self._lock:
             replaced, self._subscriber = self._subscriber, events
         if replaced is not None:
@@ -222,6 +227,13 @@ class Bridge:
             return
         self.live = live
         self.publish('live', {'live': live})
+
+    def set_mics(self, state):
+        """Records the OBS mic state (obs_mics.MicFader.state) and tells the page when it changes."""
+        if state == self.mics:
+            return
+        self.mics = state
+        self.publish('mics', state)
 
     def set_bound(self, keystroke_ids):
         self._bound = frozenset(keystroke_ids)
@@ -323,10 +335,11 @@ class KeyboardHook(threading.Thread):
 
 
 class Handler(SimpleHTTPRequestHandler):
-    """Serves the app's files plus the bridge endpoints /events and /bound."""
+    """Serves the app's files plus the bridge endpoints /events and /bound, and the mic endpoints /mic and /mic/ceiling."""
 
-    def __init__(self, *args, bridge, **kwargs):
+    def __init__(self, *args, bridge, mics=None, **kwargs):
         self.bridge = bridge
+        self.mics = mics
         super().__init__(*args, **kwargs)
 
     def end_headers(self):
@@ -343,26 +356,51 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        if self.path != '/bound':
+        routes = {'/bound': self._post_bound, '/mic': self._post_mic_step, '/mic/ceiling': self._post_mic_ceiling}
+        route = routes.get(self.path)
+        if route is None:
             self.send_error(404)
             return
         # Requiring JSON forces a CORS preflight on any cross-origin page, which
-        # this server never answers, so only the app itself can set the bound keys.
+        # this server never answers, so only the app itself can post here.
         if self.headers.get_content_type() != 'application/json':
             self.send_error(415)
             return
         body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
         try:
-            keystroke_ids = json.loads(body)
+            payload = json.loads(body)
         except ValueError:
-            keystroke_ids = None
-        if not isinstance(keystroke_ids, list) or not all(isinstance(i, str) for i in keystroke_ids):
-            self.send_error(400)
+            payload = None
+        status = route(payload)
+        if status >= 400:
+            self.send_error(status)
             return
+        self.send_response(status)
+        self.end_headers()
+
+    def _post_bound(self, keystroke_ids):
+        if not isinstance(keystroke_ids, list) or not all(isinstance(i, str) for i in keystroke_ids):
+            return 400
         self.bridge.set_bound(keystroke_ids)
         log.debug('POST /bound: %d bound keystrokes', len(keystroke_ids))
-        self.send_response(204)
-        self.end_headers()
+        return 204
+
+    def _post_mic_step(self, payload):
+        step = payload.get('step') if isinstance(payload, dict) else None
+        if step not in (1, -1) or isinstance(step, bool):
+            return 400
+        if self.mics is None or not self.mics.press(step):
+            return 409
+        log.debug('POST /mic: step %+d', step)
+        return 204
+
+    def _post_mic_ceiling(self, payload):
+        if not isinstance(payload, dict) or not isinstance(payload.get('input'), str) \
+                or not isinstance(payload.get('db'), (int, float)) or isinstance(payload.get('db'), bool):
+            return 400
+        if self.mics is None or not self.mics.set_ceiling(payload['input'], payload['db']):
+            return 409
+        return 204
 
     def _stream_events(self):
         self.send_response(200)
@@ -406,9 +444,9 @@ class ExclusiveHTTPServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-def make_server(bridge, port):
-    """Builds the loopback-only HTTP server for the app files and the bridge; raises OSError if the port is taken."""
-    handler = partial(Handler, bridge=bridge, directory=str(ROOT))
+def make_server(bridge, port, mics=None):
+    """Builds the loopback-only HTTP server for the app files, the bridge and the mic fader; raises OSError if the port is taken."""
+    handler = partial(Handler, bridge=bridge, mics=mics, directory=str(ROOT))
     return ExclusiveHTTPServer((HOST, port), handler)
 
 
@@ -438,15 +476,17 @@ def main():
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING,
                         format='%(asctime)s [%(threadName)s] %(message)s')
     logging.getLogger('clips').setLevel(logging.INFO)
+    logging.getLogger('mics').setLevel(logging.INFO)
 
     # localhost, not 127.0.0.1: the Chrome profile keeps camera permission and
     # presets per origin, and the existing ones belong to http://localhost:8080.
     url = f'http://localhost:{args.port}'
     bridge = Bridge(lambda: keystroke_candidates(foreground_layout()))
+    mics = MicFader(bridge.set_mics)
     # The port is the single-instance lock, so it is taken before anything with
     # a side effect: a second instance must exit without a hook or a window.
     try:
-        server = make_server(bridge, args.port)
+        server = make_server(bridge, args.port, mics)
     except OSError as error:
         if error.errno != errno.EADDRINUSE:
             raise
@@ -458,6 +498,7 @@ def main():
     print(f'Serving {ROOT} at {url} (bound to {HOST}). Caps Lock toggles live mode (now {state}); Ctrl+C stops.',
           flush=True)
     start_clip_namer()
+    mics.start()
     if args.chrome:
         launch_chrome(url)
     try:

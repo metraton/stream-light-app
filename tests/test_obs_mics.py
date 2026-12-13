@@ -1,0 +1,458 @@
+"""Tests obs_mics.py: the fade math, ceiling capture, mute at the bottom, and the obs-websocket traffic against a mock OBS."""
+
+import base64
+import ctypes
+import hashlib
+import json
+import logging
+import math
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import obs_mics  # noqa: E402
+import serve  # noqa: E402
+from obs_mics import MicFader, ObsError, SILENT, SILENT_DB, STEPS  # noqa: E402
+
+PASSWORD = 'mock-Pa55word-7f3c'
+SALT = 'lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI='
+CHALLENGE = '+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY='
+WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+class RecordingClient:
+    """Stands in for ObsClient: answers from a dict of inputs and records every request."""
+
+    def __init__(self, inputs):
+        self.inputs = inputs
+        self.requests = []
+
+    def request(self, request_type, data=None):
+        self.requests.append((request_type, data))
+        if request_type == 'GetInputList':
+            return {'inputs': [{'inputName': name, 'inputKind': kind} for name, (kind, _, _) in self.inputs.items()]}
+        kind, mul, muted = self.inputs[data['inputName']]
+        if request_type == 'GetInputVolume':
+            return {'inputVolumeMul': mul}
+        if request_type == 'GetInputMute':
+            return {'inputMuted': muted}
+        if request_type == 'SetInputVolume':
+            self.inputs[data['inputName']] = (kind, 10 ** (data['inputVolumeDb'] / 20), muted)
+        if request_type == 'SetInputMute':
+            self.inputs[data['inputName']] = (kind, mul, data['inputMuted'])
+        return {}
+
+    def close(self):
+        pass
+
+    def sent(self, request_type):
+        return [data for kind, data in self.requests if kind == request_type]
+
+
+class TempFilesMixin:
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.config = self.folder / 'config.json'
+        self.config.write_text(json.dumps({
+            'auth_required': True, 'server_enabled': True, 'server_password': PASSWORD, 'server_port': 4455,
+        }))
+        self.ceilings = self.folder / 'ceilings.json'
+        self.states = []
+
+
+def db_to_mul(db):
+    return 10 ** (db / 20)
+
+
+class FadeMathTest(unittest.TestCase):
+    def test_positions_are_3_db_steps_below_the_ceiling_and_silent_at_the_bottom(self):
+        self.assertEqual(obs_mics.offset_db(STEPS), 0)
+        self.assertEqual(obs_mics.offset_db(STEPS - 1), -3)
+        self.assertEqual(obs_mics.offset_db(1), -27)
+        self.assertEqual(obs_mics.offset_db(SILENT), SILENT_DB)
+
+    def test_a_press_moves_one_position_and_stops_at_both_ends(self):
+        self.assertEqual(obs_mics.step_position(5, -1), 4)
+        self.assertEqual(obs_mics.step_position(SILENT, -1), SILENT)
+        self.assertEqual(obs_mics.step_position(STEPS, 1), STEPS)
+
+    def test_a_fade_is_linear_in_db_over_half_a_second(self):
+        self.assertEqual(obs_mics.FADE_SECONDS, 0.5)
+        self.assertEqual(obs_mics.fade_offset(0, -3, 0), 0)
+        self.assertAlmostEqual(obs_mics.fade_offset(0, -3, 0.25), -1.5)
+        self.assertEqual(obs_mics.fade_offset(0, -3, 0.5), -3)
+        self.assertEqual(obs_mics.fade_offset(0, -3, 9), -3)
+
+    def test_levels_stay_inside_the_range_obs_accepts(self):
+        self.assertEqual(obs_mics.level_db(-6, -3), -9)
+        self.assertEqual(obs_mics.level_db(0, SILENT_DB), SILENT_DB)
+        self.assertEqual(obs_mics.level_db(20, 10), 26)
+
+    def test_the_authentication_string_matches_the_dock_vector(self):
+        """Same inputs and expected value as tests/test_stream_health.mjs, so both clients agree."""
+        self.assertEqual(obs_mics.authentication('supersecretpassword', SALT, CHALLENGE),
+                         '1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4=')
+
+
+class CeilingCaptureTest(unittest.TestCase):
+    capture = staticmethod(obs_mics.capture_ceiling)
+
+    def test_first_sight_keeps_the_level_set_in_obs(self):
+        self.assertEqual(self.capture(-6.0, False, None, False), -6.0)
+
+    def test_a_mic_first_seen_at_0_and_muted_starts_at_0_db(self):
+        self.assertEqual(self.capture(None, True, None, False), obs_mics.DEFAULT_CEILING_DB)
+        self.assertEqual(self.capture(-12.0, True, None, False), obs_mics.DEFAULT_CEILING_DB)
+
+    def test_a_stored_ceiling_survives_a_restart_mid_fade(self):
+        self.assertEqual(self.capture(-9.0, False, 0.0, False), 0.0)
+
+    def test_a_level_raised_in_obs_above_the_ceiling_becomes_the_ceiling(self):
+        self.assertEqual(self.capture(3.0, False, 0.0, False), 3.0)
+
+    def test_at_the_top_a_level_moved_in_obs_becomes_the_ceiling(self):
+        self.assertEqual(self.capture(-4.0, False, 0.0, True), -4.0)
+
+    def test_starting_position_is_the_loudest_audible_mic(self):
+        self.assertEqual(obs_mics.nearest_position(0.0), STEPS)
+        self.assertEqual(obs_mics.nearest_position(-9.2), STEPS - 3)
+        self.assertEqual(obs_mics.nearest_position(-60.0), 1)
+        self.assertEqual(obs_mics.nearest_position(SILENT_DB), SILENT)
+
+
+class FaderTest(TempFilesMixin, unittest.TestCase):
+    """Drives MicFader by hand with a recording client and a fake clock."""
+
+    def fader(self, inputs):
+        self.client = RecordingClient(inputs)
+        self.clock = FakeClock()
+        fader = MicFader(self.states.append, self.config, self.ceilings,
+                         connect=lambda port, password: self.client, clock=self.clock)
+        fader.connect_once()
+        self.client.requests.clear()
+        return fader
+
+    def run_fade(self, fader, seconds=0.5, tick=0.0625):
+        """Ticks the fade on an exact binary step, so the last tick lands on the fade's end."""
+        for _ in range(round(seconds / tick)):
+            self.clock.now += tick
+            fader.tick()
+
+    def level(self, name):
+        _, mul, muted = self.client.inputs[name]
+        return None if muted else round(20 * math.log10(mul), 2)
+
+    def test_each_press_fades_3_db_over_half_a_second_without_jumps(self):
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', 1.0, False)})
+        self.assertTrue(fader.press(-1))
+        self.run_fade(fader)
+        volumes = [d['inputVolumeDb'] for d in self.client.sent('SetInputVolume')]
+        self.assertEqual(volumes[-1], -3.0)
+        self.assertEqual(len(volumes), 8)
+        self.assertTrue(all(b < a and a - b <= 0.38 for a, b in zip([0.0] + volumes, volumes)), volumes)
+
+    def test_mics_fade_together_each_below_its_own_ceiling(self):
+        fader = self.fader({
+            'Mic/Aux': ('wasapi_input_capture', db_to_mul(-6), False),
+            'Iriun mic': ('wasapi_input_capture', 1.0, False),
+        })
+        fader.press(-1)
+        self.run_fade(fader)
+        self.assertEqual((self.level('Mic/Aux'), self.level('Iriun mic')), (-9.0, -3.0))
+
+    def test_the_bottom_is_muted(self):
+        self.ceilings.write_text(json.dumps({'ceilings': {'Mic/Aux': 0.0}}))
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(-27), False)})
+        fader.press(-1)
+        self.run_fade(fader)
+        self.assertEqual(self.client.requests[-2:], [
+            ('SetInputVolume', {'inputName': 'Mic/Aux', 'inputVolumeDb': SILENT_DB}),
+            ('SetInputMute', {'inputName': 'Mic/Aux', 'inputMuted': True}),
+        ])
+        self.assertEqual(fader.state()['position'], SILENT)
+        self.assertIsNone(fader.state()['mics'][0]['levelDb'])
+
+    def test_raising_the_installers_muted_mic_at_0_unmutes_it_first(self):
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', 0.0, True)})
+        self.assertEqual(fader.state()['mics'], [
+            {'name': 'Mic/Aux', 'levelDb': None, 'ceilingDb': 0.0, 'muted': True}])
+        fader.press(1)
+        self.run_fade(fader)
+        self.assertEqual(self.client.requests[0], ('SetInputMute', {'inputName': 'Mic/Aux', 'inputMuted': False}))
+        self.assertEqual(self.level('Mic/Aux'), -27.0)
+
+    def test_up_during_a_down_fade_reverses_from_the_current_level(self):
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', 1.0, False)})
+        fader.press(-1)
+        self.run_fade(fader, 0.25)
+        midway = self.level('Mic/Aux')
+        self.assertAlmostEqual(midway, -1.5, places=1)
+        self.client.requests.clear()
+        fader.press(1)
+        self.run_fade(fader)
+        volumes = [d['inputVolumeDb'] for d in self.client.sent('SetInputVolume')]
+        self.assertTrue(all(b > a for a, b in zip([midway] + volumes, volumes)), volumes)
+        self.assertEqual(volumes[-1], 0.0)
+
+    def test_a_ceiling_edited_in_the_panel_is_kept_for_the_next_session(self):
+        fader = self.fader({'Mic/Aux': ('wasapi_input_capture', 1.0, False)})
+        self.assertTrue(fader.set_ceiling('Mic/Aux', -4))
+        self.run_fade(fader)
+        self.assertEqual(self.level('Mic/Aux'), -4.0)
+        self.assertEqual(json.loads(self.ceilings.read_text()), {'ceilings': {'Mic/Aux': -4.0}})
+        self.assertEqual(self.fader({'Mic/Aux': ('wasapi_input_capture', db_to_mul(-10), False)})
+                         .state()['mics'][0]['ceilingDb'], -4.0)
+
+    def test_a_press_does_nothing_while_obs_is_out_of_reach(self):
+        def refuse(port, password):
+            raise ObsError('obs-closed')
+        fader = MicFader(self.states.append, self.config, self.ceilings, connect=refuse)
+        fader.connect_once()
+        self.assertFalse(fader.press(-1))
+        self.assertEqual(fader.state(), {'status': 'obs-closed', 'position': None, 'steps': STEPS, 'mics': []})
+
+    def test_websocket_off_or_missing_config_is_reported(self):
+        self.config.write_text(json.dumps({'server_enabled': False, 'server_password': PASSWORD}))
+        fader = MicFader(self.states.append, self.config, self.ceilings)
+        fader.connect_once()
+        self.assertEqual(fader.state()['status'], 'websocket-off')
+        fader = MicFader(self.states.append, self.folder / 'missing.json', self.ceilings)
+        fader.connect_once()
+        self.assertEqual(fader.state()['status'], 'no-config')
+
+    def test_settings_never_show_the_password(self):
+        settings = obs_mics.read_websocket_settings(self.config)
+        self.assertEqual(settings.password, PASSWORD)
+        self.assertNotIn(PASSWORD, repr(settings))
+
+
+class MockObs(threading.Thread):
+    """An obs-websocket v5 server on loopback: Hello with an auth challenge, checks Identify, answers input requests."""
+
+    INPUTS = {
+        'Mic/Aux': ('wasapi_input_capture', 0.0, True),
+        'Iriun Webcam mic': ('wasapi_input_capture', db_to_mul(-6), False),
+        'Application Audio Capture (BETA)': ('wasapi_process_output_capture', 0.86, False),
+    }
+
+    def __init__(self, password):
+        super().__init__(daemon=True)
+        self.password = password
+        self.listener = socket.create_server(('127.0.0.1', 0))
+        self.port = self.listener.getsockname()[1]
+        self.client = RecordingClient(dict(self.INPUTS))
+        self.identify = None
+        self.authenticated = None
+
+    def run(self):
+        while True:
+            try:
+                connection, _ = self.listener.accept()
+            except OSError:
+                return
+            with connection:
+                try:
+                    self.serve(connection)
+                except (OSError, ValueError):
+                    pass
+
+    def serve(self, connection):
+        reader = connection.makefile('rb')
+        head = b''
+        while not head.endswith(b'\r\n\r\n'):
+            head += reader.readline()
+        key = [line.split(b': ', 1)[1] for line in head.split(b'\r\n') if line.lower().startswith(b'sec-websocket-key')][0]
+        accept = base64.b64encode(hashlib.sha1(key + WEBSOCKET_GUID.encode()).digest()).decode()
+        connection.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                            f'Sec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: obswebsocket.json\r\n\r\n').encode())
+        send(connection, {'op': 0, 'd': {'obsWebSocketVersion': '5.5.6', 'rpcVersion': 1,
+                                         'authentication': {'challenge': CHALLENGE, 'salt': SALT}}})
+        self.identify = receive(reader)
+        self.authenticated = self.identify['d'].get('authentication') == obs_mics.authentication(
+            self.password, SALT, CHALLENGE)
+        if not self.authenticated:
+            connection.sendall(bytes([0x88, 2]) + struct.pack('!H', 4009))
+            return
+        send(connection, {'op': 2, 'd': {'negotiatedRpcVersion': 1}})
+        while True:
+            request = receive(reader)['d']
+            data = self.client.request(request['requestType'], request.get('requestData'))
+            send(connection, {'op': 7, 'd': {
+                'requestType': request['requestType'], 'requestId': request['requestId'],
+                'requestStatus': {'result': True, 'code': 100}, 'responseData': data}})
+
+    def close(self):
+        self.listener.close()
+
+
+def send(connection, message):
+    payload = json.dumps(message).encode()
+    header = bytes([0x81, len(payload)]) if len(payload) < 126 else bytes([0x81, 126]) + struct.pack('!H', len(payload))
+    connection.sendall(header + payload)
+
+
+def receive(reader):
+    first, second = reader.read(2)
+    if first & 0x0F == 0x8:
+        raise ValueError('closed')
+    length = second & 0x7F
+    if length == 126:
+        length = struct.unpack('!H', reader.read(2))[0]
+    mask = reader.read(4)
+    return json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(reader.read(length))))
+
+
+class MockObsWebsocketTest(TempFilesMixin, unittest.TestCase):
+    """The real client against a mock obs-websocket: auth, which inputs get requests, and where the password goes."""
+
+    def setUp(self):
+        super().setUp()
+        self.obs = MockObs(PASSWORD)
+        self.obs.start()
+        self.addCleanup(self.obs.close)
+        self.config.write_text(json.dumps({
+            'auth_required': True, 'server_enabled': True, 'server_password': PASSWORD, 'server_port': self.obs.port,
+        }))
+        self.logged = []
+        handler = logging.Handler(logging.DEBUG)
+        handler.emit = lambda record: self.logged.append(handler.format(record))
+        handler.setFormatter(logging.Formatter('%(name)s %(levelname)s %(message)s'))
+        root = logging.getLogger()
+        root.addHandler(handler)
+        previous = root.level
+        root.setLevel(logging.DEBUG)
+        self.addCleanup(root.removeHandler, handler)
+        self.addCleanup(root.setLevel, previous)
+
+    def test_only_the_two_mics_get_volume_requests_after_authenticating(self):
+        clock = FakeClock()
+        fader = MicFader(self.states.append, self.config, self.ceilings, clock=clock)
+        self.addCleanup(fader.stop)
+        fader.connect_once()
+        self.assertTrue(self.obs.authenticated)
+        self.assertIn('authentication', self.obs.identify['d'])
+        self.assertEqual(fader.state()['position'], STEPS)
+        for direction in (-1, 1):
+            self.assertTrue(fader.press(direction))
+            for _ in range(12):
+                clock.now += 0.05
+                fader.tick()
+
+        volume_targets = {data['inputName'] for data in self.obs.client.sent('SetInputVolume')}
+        mute_requests = self.obs.client.sent('SetInputMute')
+        last = {d['inputName']: d['inputVolumeDb'] for d in self.obs.client.sent('SetInputVolume')}
+        print(f'\n  SetInputVolume sent to {sorted(volume_targets)}, last {last}; SetInputMute {mute_requests}', end='')
+        self.assertEqual(volume_targets, {'Mic/Aux', 'Iriun Webcam mic'})
+        self.assertEqual(mute_requests, [{'inputName': 'Mic/Aux', 'inputMuted': False}])
+        self.assertEqual(self.obs.client.inputs['Application Audio Capture (BETA)'],
+                         MockObs.INPUTS['Application Audio Capture (BETA)'])
+        self.assertEqual(last, {'Mic/Aux': 0.0, 'Iriun Webcam mic': -6.0})
+
+    def test_a_wrong_password_is_reported_and_keys_do_nothing(self):
+        self.obs.password = 'another-password'
+        fader = MicFader(self.states.append, self.config, self.ceilings)
+        fader.connect_once()
+        self.assertFalse(self.obs.authenticated)
+        self.assertEqual(fader.state()['status'], 'auth-failed')
+        self.assertFalse(fader.press(1))
+
+    def test_the_password_reaches_neither_the_logs_nor_the_page(self):
+        bridge = serve.Bridge(lambda: [])
+        fader = MicFader(bridge.set_mics, self.config, self.ceilings)
+        self.addCleanup(fader.stop)
+        server = serve.make_server(bridge, 0, fader)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f'http://127.0.0.1:{server.server_address[1]}'
+        fader.connect_once()
+
+        status = post(f'{base}/mic', {'step': -1})
+        with urllib.request.urlopen(f'{base}/events', timeout=5) as stream:
+            served = b''
+            while b'event: mics' not in served or not served.endswith(b'\n\n'):
+                served += stream.readline()
+        for path in ('/', '/js/mic-control.js', '/js/panel/mic-controls.js'):
+            with urllib.request.urlopen(f'{base}{path}', timeout=5) as response:
+                served += response.read()
+
+        print(f'\n  POST /mic -> {status}; {len(self.logged)} log records, {len(served)} bytes served', end='')
+        self.assertEqual(status, 204)
+        self.assertTrue(self.obs.authenticated)
+        self.assertNotIn(PASSWORD.encode(), served)
+        self.assertNotIn(PASSWORD, '\n'.join(self.logged))
+        self.assertNotIn(PASSWORD, json.dumps(self.states + [fader.state()]))
+        self.assertTrue(any('OBS mics controlled' in line for line in self.logged))
+
+
+def post(url, body):
+    request = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+class MicEndpointTest(unittest.TestCase):
+    def test_mic_posts_are_validated_and_refused_without_obs(self):
+        server = serve.make_server(serve.Bridge(lambda: []), 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f'http://127.0.0.1:{server.server_address[1]}'
+        self.assertEqual(post(f'{base}/mic', {'step': 2}), 400)
+        self.assertEqual(post(f'{base}/mic', {'step': True}), 400)
+        self.assertEqual(post(f'{base}/mic', {'step': 1}), 409)
+        self.assertEqual(post(f'{base}/mic/ceiling', {'input': 'Mic/Aux', 'db': 'loud'}), 400)
+
+
+LATAM_LANGUAGE = 0x080A
+
+
+def latam_layout():
+    """A Latin American Spanish keyboard layout already loaded for this user, or None."""
+    count = serve.user32.GetKeyboardLayoutList(0, None)
+    layouts = (ctypes.c_void_p * count)()
+    serve.user32.GetKeyboardLayoutList(count, layouts)
+    return next((hkl for hkl in layouts if hkl and hkl & 0xFFFF == LATAM_LANGUAGE), None)
+
+
+class HookKeyMappingTest(unittest.TestCase):
+    """The hook describes the two keys right of 0 as the page's mic keys on the Latin American layout."""
+
+    def test_keys_right_of_0_relay_as_apostrophe_and_inverted_question_mark(self):
+        layout = latam_layout()
+        if layout is None:
+            self.skipTest('no Latin American layout installed for this user')
+        described = {(scan, modifiers): serve.describe_keystroke(scan, modifiers, layout)
+                     for scan in (0x0C, 0x0D) for modifiers in ('none', 'shift')}
+        print('\n  ' + ', '.join(f'{k["id"]}={k["key"]!r}' for k in described.values()), end='')
+        self.assertEqual(described[(0x0C, 'none')]['key'], "'")
+        self.assertEqual(described[(0x0C, 'none')]['code'], 'Minus')
+        self.assertEqual(described[(0x0D, 'none')]['key'], '¿')
+        self.assertEqual(described[(0x0D, 'none')]['code'], 'Equal')
+        self.assertEqual((described[(0x0C, 'shift')]['key'], described[(0x0D, 'shift')]['key']), ('?', '¡'))
+
+
+if __name__ == '__main__':
+    unittest.main()

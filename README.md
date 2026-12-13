@@ -94,6 +94,7 @@ Every row of the key grid has six keys and starts with None:
 | `+` / `´`, `0`, `P` | Other | BPM up/down by 1 (Shift: by 5; 60 to 200), next enabled camera (Shift+0 too), panel |
 | `8` / `Shift+8` | Efectos | turn the last chosen effect (any of the Efectos list) off or back on, with its params; nothing until one was chosen / turn on the next effect in list order (after VHS / CRT comes ASCII; from nothing, ASCII) with its defaults |
 | `9` | Text | fade the text overlay in or out (250 ms); Shift+9 stays unbound |
+| `'` / `¿` | Micrófonos | fade every OBS microphone down / up one 3 dB step (the two keys right of `0` on the Latin American layout; see "OBS microphones" below); Shift (`?`, `¡`) stays unbound |
 
 Tempo follows the song: set the BPM to the track's (60 to 200 in whole beats, with `+` / `´` or the panel's BPM slider and number box), then press a color on a kick. A color press, live or as part of a cue commit that changes the colors, is the downbeat: the beat clock restarts so that press is beat 0 at the current BPM, and pattern, movement and glow all start their first step on it. Every layer counts its steps from that downbeat, so they stay aligned: a pattern, movement, glow or golpe change takes effect at once but its next step still lands on the beat grid, and only the next color press moves the downbeat.
 
@@ -180,6 +181,27 @@ clip saved, its name = local save time T, it holds [T - 90 s, T]
 - rekordbox logs a track about a minute after it starts playing, which is why a clip waits 60 s; `PLAY_LAG_SECONDS` at the top of `clip_naming.py` is the one place to change it. Each attempt opens `%APPDATA%\Pioneer\rekordbox\master.db` read-only for one query and closes it, at most every 15 s and only while a clip is waiting; nothing is ever written to the library.
 - Renames and give-ups are printed by `serve.py` as `[clip-namer]` log lines.
 
+### OBS microphones
+
+A set starts with the DJ talking on the mic and ends with only the music (the rekordbox Application Audio Capture). `'` fades the microphones down and `¿` fades them up, one 3 dB step per press over 0.5 s, from the page or, in live mode, from any window. `serve.py` does the fading over obs-websocket (`obs_mics.py`); the page only posts the press to `/mic`.
+
+```
+' or ¿ pressed -> resolveShortcut -> POST /mic {"step": -1 | 1} -> serve.py (409 and nothing happens while OBS is out of reach)
+  -> every mic input fades together from where it is now (a press mid-fade reverses from the current level)
+       position 10 = each mic at its own Máximo, each press 3 dB lower ... position 1 = Máximo - 27 dB
+       position 0  = -100 dB, then muted; the next ¿ unmutes and fades in from silence to Máximo - 27 dB
+  -> SetInputVolume every 25 ms of the fade, SetInputMute at the bottom
+every 2 s while idle: GetInputList, GetInputVolume, GetInputMute -> the panel's Micrófonos section
+```
+
+- Which inputs: every input whose kind is a microphone capture (`wasapi_input_capture` on Windows, `MIC_KINDS` in `obs_mics.py`), so Mic/Aux, an Iriun or webcam mic and any mic added later are all faded, each below its own Máximo. Application audio (`wasapi_process_output_capture`, the rekordbox music), desktop audio and browser or media sources are never touched. The input list is read again every 2 s.
+- Máximo is each mic's ceiling, shown and editable in the panel's Micrófonos section (dB), and kept by input name in `%USERPROFILE%\.stream-light-mics.json`, so a restart in the middle of a fade does not take the faded level as the new top. A mic first seen at a level above silence takes that level as its Máximo; one first seen at 0 or muted (the installer creates Mic/Aux muted at 0) starts at 0 dB. Moving a mic's fader in OBS while the keys are at the top, or above its Máximo at any position, makes that level the new Máximo.
+- A muted mic stays muted until `¿`: pressing down never unmutes anything.
+- The password is read from OBS's own `%APPDATA%\obs-studio\plugin_config\obs-websocket\config.json` each time `serve.py` connects. It goes only into obs-websocket's login message: it is never printed, logged, sent to the page or written anywhere. `tests/test_obs_mics.py` checks that against a mock obs-websocket server.
+- When OBS is closed, its WebSocket server is off or the password is refused, the keys do nothing, the panel's Micrófonos section says which, and `serve.py` keeps retrying every 2 s; nothing else is affected. Connection changes print as `[mic-fader]` log lines.
+
+In OBS, once: Tools > WebSocket Server Settings > Enable WebSocket server, with authentication on (any password; nothing has to be copied anywhere for the mic keys). Port 4455 is the default; another port is read from the same file.
+
 Live state is shown only in the window title, never inside the page, because OBS Window Capture records the page content and not the title bar: `Stream Light — EN VIVO` while live, `Stream Light` when not, and `Stream Light — sin conexión` while the page has lost its connection to `serve.py`. The title is visible on the taskbar and in Alt+Tab.
 
 Ctrl and Alt combinations are never relayed, so Ctrl+Backspace and similar keep working in other programs while live.
@@ -198,7 +220,7 @@ The panel names a color by its hex, never by its slot: `slotWords` in `js/color-
 
 The panel's Colores section (`js/panel/color-controls.js`) puts the color sets first, as a two-column grid of cards with each set's five colors and its name (the active one outlined in the accent). Under them, "Colores del set" shows the five slot colors as one row of tiles laid out like keys `1`-`5`, each with its key, word and hex; clicking a tile opens the color picker for that slot. Last come the fields to save the current colors as a set and to copy or load a share code. Each key carries the same energy in every built-in set, which is what lets the moods pick keys by position; the energies and the rule for placing a set's colors are in [docs/energias.md](docs/energias.md).
 
-Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimiento section, camera rotation, liveness and fallback, OBS installer and secrets) and `python -m unittest discover -s tests -v` (the file server, the bridge and the Caps Lock logic, without installing the hook; clip windows, track spans, names, collisions and the clip namer with a fake history, without rekordbox).
+Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimiento section, camera rotation, liveness and fallback, OBS installer and secrets) and `python -m unittest discover -s tests -v` (the file server, the bridge and the Caps Lock logic, without installing the hook; clip windows, track spans, names, collisions and the clip namer with a fake history, without rekordbox; the mic fader against a mock obs-websocket, without OBS).
 
 ### Set up OBS on a new machine
 
@@ -214,7 +236,7 @@ Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimi
 4. Connect the YouTube account in OBS (Settings > Stream > Connect Account). The YouTube chat and YouTube Live Control Panel docks come from that sign-in, not from the installer; the installer only carries their layout.
 5. In the Aitum Vertical dock, set the Instagram output's server and key. On a reinstall the existing output keeps them.
 6. Turn Desktop Audio off (Settings > Audio > Desktop Audio: Disabled) if OBS created it: the set is captured from rekordbox, and Desktop Audio would add it a second time.
-7. Set the obs-websocket password (Tools > WebSocket Server Settings) and enter it in the Stream Health dock's Connection settings (see `monitor/README.md`).
+7. Enable the WebSocket server with a password (Tools > WebSocket Server Settings) and enter it in the Stream Health dock's Connection settings (see `monitor/README.md`). The mic keys need the server on but read the password themselves ("OBS microphones" above).
 
 Then, each session, launch as in "Start streaming" above.
 
@@ -272,15 +294,18 @@ No secret lives in the repo: `obs/profile/stream-light/service.example.json` has
 ```
 index.html          page shell and the no-camera notice
 panel.css           control panel styles: spacing, type, color and size tokens, then the button, slider and field components
-serve.py            file server + keyboard hook (Caps Lock live mode) + /events and /bound bridge, one process
+serve.py            file server + keyboard hook (Caps Lock live mode) + /events and /bound bridge + /mic endpoints, one process
 clip_naming.py      the clip namer serve.py starts: clip folders, play-history read, track spans, which two tracks, names
+obs_mics.py         the mic fader serve.py starts: obs-websocket client, which inputs are mics, fade steps, Máximo, mute at the bottom
 requirements.txt    pyrekordbox, needed only for clip naming
 js/main.js          entry point: one page at a time (Web Lock), then starts the app with no click
 js/camera-rotation.js camera rotation rules for key 0 and the Cámaras section: order, on/off, liveness, startup preference, unplugged cameras, saved order
 js/camera-liveness.js the live / not-live verdict on camera samples: black, frozen, placeholder card
 js/app.js           StreamLightApp: wires engines, panel, shortcuts and the live bridge
 js/shortcuts.js     resolveShortcut, the single key map, and the keydown listener
-js/live-bridge.js   page side of live mode: reports bound keys, runs relayed keys, sets the window title
+js/live-bridge.js   page side of live mode: reports bound keys, runs relayed keys, sets the window title, receives the mic state
+js/mic-control.js   page side of the mic keys: posts steps and Máximo to serve.py, status and level texts
+js/panel/mic-controls.js the Micrófonos section: link status, one row per mic with meter, level and editable Máximo
 js/glow-map.js      glow quick keys shared by shortcuts and the panel
 js/mood-map.js      the base state and the moods, shared by the app, shortcuts and the panel
 js/base-color.js    the | base of unlit columns: cycle, preset restore and the look of every column of a frame
@@ -293,6 +318,8 @@ monitor/            OBS custom dock: stream health of the main and Aitum outputs
 obs/                OBS profiles (common + per-GPU encoder variants), scene collection, Aitum Vertical template, install.ps1 and its merge rules ObsMerge.psm1, with keys and tokens removed
 js/*.js             rendering engines: columns, effects, glow, color sequencer, camera
 tests/test_serve.py    tests for the file server, the bridge and the Caps Lock live-mode logic
+tests/test_obs_mics.py tests for the fade steps and timing, Máximo capture, mute at the bottom, reversal, the hook's ' and ¿ on the Latin American layout (skipped without it), and a mock obs-websocket: login, only mic inputs faded, password never logged or served
+tests/test_mic_keys.mjs tests for the ' and ¿ keys, + and ´ still BPM, the /mic posts and the Micrófonos section
 tests/test_clip_naming.py tests for clip windows, track spans, the reel name, collisions and the namer on a fake history
 tests/test_patterns.mjs tests for the color patterns, the key grid and JS syntax
 tests/test_tempo.mjs tests for the downbeat on a color press, the shared beat grid, mood BPM and the BPM keys and bounds

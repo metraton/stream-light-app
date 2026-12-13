@@ -16,6 +16,7 @@ import { Overlay, OverlayGroup, loadOverlayFont } from './overlay.js';
 import { dualPortraitWidth, stageViews } from './stage-views.js';
 import { setupShortcuts } from './shortcuts.js';
 import { connectLiveBridge } from './live-bridge.js';
+import { postMicCeiling, postMicStep } from './mic-control.js';
 import {
     setupWebcam, probeCamera, watchLiveness, createTestPattern, defaultRotationSteps, enumerateCameras, noCamerasMessage,
     watchCameraDevices,
@@ -76,6 +77,7 @@ export class StreamLightApp {
         this.cameraLiveness = new Map();
         this._cameraWork = Promise.resolve();
         this._stopWatchingStage = () => {};
+        this.micState = null;
     }
 
     /**
@@ -632,6 +634,20 @@ export class StreamLightApp {
     _queueCameraWork(work) {
         this._cameraWork = this._cameraWork.then(work).catch(e => console.error('Camera update failed:', e));
         return this._cameraWork;
+    }
+
+    /** Keys ' and ¿: fade every OBS mic one step down (-1) or up (+1). */
+    stepMics(direction) {
+        return postMicStep(direction);
+    }
+
+    setMicCeiling(name, db) {
+        return postMicCeiling(name, db);
+    }
+
+    setMicState(state) {
+        this.micState = state;
+        this.panel?.refreshMics?.();
     }
 
     /** Key 0: show the next live enabled camera in the panel's order. */

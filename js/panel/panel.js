@@ -18,6 +18,7 @@ import { createTempoControls } from './tempo-controls.js';
 import { createEffectChoiceControls } from './effect-choice-controls.js';
 import { createTextControls } from './text-controls.js';
 import { createCameraControls } from './camera-controls.js';
+import { createMicControls } from './mic-controls.js';
 
 const SECTION_DEFS = [
     { key: 'sequencer', title: 'Sequencer', open: true },
@@ -26,6 +27,7 @@ const SECTION_DEFS = [
     { key: 'filters',   title: 'Color',     open: false },
     { key: 'fx',        title: 'Efectos',   open: false },
     { key: 'cameras',   title: 'Cámaras',   open: false },
+    { key: 'mics',      title: 'Micrófonos', open: false },
     { key: 'layout',    title: 'Layout',    open: false },
     { key: 'effects',   title: 'Movimiento', open: false },
     { key: 'glow',      title: 'Glow Params', open: false },
@@ -132,6 +134,9 @@ export class ControlPanel {
                     break;
                 case 'cameras':
                     this.refreshCameras = createCameraControls(contentEl, this.app);
+                    break;
+                case 'mics':
+                    this.refreshMics = createMicControls(contentEl, this.app);
                     break;
                 case 'layout':
                     this.createLayoutControls(contentEl);

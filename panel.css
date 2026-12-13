@@ -299,6 +299,11 @@
 .camera-live.live { color: var(--c-ok); }
 .camera-live.dead { color: var(--c-error); }
 .camera-rescan { margin-top: var(--sp-2); }
+.mic-row .mic-name { flex: 3 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mic-meter { flex: 2 1 0; height: 6px; background: var(--c-faint); border-radius: 3px; overflow: hidden; }
+.mic-meter > span { display: block; height: 100%; background: var(--c-ok); transition: width 0.1s linear; }
+.mic-level { flex: 0 0 64px; font-size: var(--fs-xs); color: var(--c-muted); text-align: right; }
+.mic-row input[type="number"] { flex: 0 0 64px; }
 
 /* --- Sequencer visuals --- */
 .layer-tags { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
