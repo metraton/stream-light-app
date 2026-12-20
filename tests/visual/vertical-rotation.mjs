@@ -1,4 +1,4 @@
-// ?dual screenshots at each Rotación angle, asserting the landscape view never moves. Needs Chrome and internet (pixi loads from a CDN).
+// ?dual screenshots of both views' Rotación and modes, asserting neither view's turn moves the other. Needs Chrome and internet (pixi loads from a CDN).
 // Run: node tests/visual/vertical-rotation.mjs <output-dir>
 import http from 'node:http';
 import fs from 'node:fs';
@@ -81,9 +81,11 @@ try {
     await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?dual` });
     await waitFor('Boolean(window._app?.columnManager?.managers && window._app.videoElement?.videoWidth > 0)', 'the dual page and a camera frame');
 
-    const landscapeState = () => evaluate(`JSON.stringify(window._app.columnManager.managers[0].columns.map(
+    const viewState = index => evaluate(`JSON.stringify(window._app.columnManager.managers[${index}].columns.map(
         c => [c.sprite.rotation, c.sprite.scale.x, c.sprite.scale.y, c.sprite.x, c.sprite.y, c.container.x, c.container.y]))`);
-    const portraitTurn = () => evaluate('window._app.columnManager.managers[1].columns[0].sprite.rotation / (Math.PI / 2)');
+    const landscapeState = () => viewState(0);
+    const viewTurn = index => evaluate(`window._app.columnManager.managers[${index}].columns[0].sprite.rotation / (Math.PI / 2)`);
+    const portraitTurn = () => viewTurn(1);
     const click = label => evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
     const shoot = async (name, area = PAGE) => {
         await evaluate('window._app.panel.element.style.display = "none"');
@@ -95,6 +97,9 @@ try {
     const cameraTurns = await evaluate('import("/js/config.js").then(m => ((m.CONFIG.columns.rotationSteps % 4) + 4) % 4)');
     const baseline = await landscapeState();
     const report = { cameraTurns, shots: [] };
+    await shoot('dual-horizontal-repeat-factory', { width: 1920, height: 1080 });
+    report.shots.push({ view: 'landscape', mode: 'repeat', angle: 0, file: `${OUT}/dual-horizontal-repeat-factory.png` });
+    await click('Vertical');
     for (const angle of [0, 90, 180, 270]) {
         await click(`${angle}°`);
         await new Promise(r => setTimeout(r, 300));
@@ -105,6 +110,20 @@ try {
         report.shots.push({ angle, portraitQuarterTurns: await portraitTurn(), file: `${OUT}/dual-vertical-${angle}.png` });
     }
     report.landscapeUnchanged = true;
+
+    await click('0°');
+    const portraitBaseline = await viewState(1);
+    await click('Horizontal');
+    await click('Una imagen');
+    for (const angle of [90, 270]) {
+        await click(`${angle}°`);
+        await new Promise(r => setTimeout(r, 300));
+        assert.equal(await viewTurn(0), (cameraTurns + angle / 90) % 4, `landscape single turn at ${angle}`);
+        assert.equal(await viewState(1), portraitBaseline, `portrait unchanged by the landscape ${angle}`);
+        await shoot(`dual-horizontal-single-${angle}`, { width: 1920, height: 1080 });
+        report.shots.push({ view: 'landscape', mode: 'single', angle, file: `${OUT}/dual-horizontal-single-${angle}.png` });
+    }
+    report.portraitUnchangedByLandscape = true;
     console.log(JSON.stringify(report, null, 2));
 } finally {
     chrome.kill();

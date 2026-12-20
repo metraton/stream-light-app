@@ -10,7 +10,7 @@ import { BASE_STATE, MOODS, MOOD_QUICK } from '../js/mood-map.js';
 import { StreamLightApp } from '../js/app.js';
 import { resetToDefaults, loadPreset } from '../js/panel/preset-manager.js';
 
-const BASE_FIELDS = ['colors', 'columns', 'vertical', 'colorFilter', 'glow', 'text'];
+const BASE_FIELDS = ['colors', 'columns', 'framing', 'colorFilter', 'glow', 'text'];
 
 function baseOf(config) {
     return structuredClone(Object.fromEntries(BASE_FIELDS.map(key => [key, config[key]])));
@@ -35,7 +35,11 @@ test('DEFAULTS holds exactly the base fields of CONFIG as loaded', () => {
 
 test('the tuned base values', () => {
     assert.deepEqual(LOADED.columns, {
-        count: 5, gap: 20, margin: 20, cornerRadius: 15, rotationSteps: 3, zoom: 1, spread: 1,
+        count: 5, gap: 20, margin: 20, cornerRadius: 15, rotationSteps: 3, spread: 1,
+    });
+    assert.deepEqual(LOADED.framing, {
+        landscape: { mode: 'repeat', zoom: 1, panX: 0, panY: 0, rotation: 0 },
+        portrait: { zoom: 1, panX: 0, panY: 0, rotation: 0 },
     });
     assert.deepEqual(LOADED.glow, {
         distance: 10, outerStrength: 2, innerStrength: 0, quality: 0.2,
@@ -97,7 +101,9 @@ test('the Original color set is the default colors', () => {
 test('Reset to Defaults with no saved layout returns every base field to the loaded values', () => {
     const rotationSteps = CONFIG.columns.rotationSteps;
     Object.assign(CONFIG.colors, { YELLOW: 0x123456 });
-    Object.assign(CONFIG.columns, { gap: 3, margin: 50, zoom: 1.4 });
+    Object.assign(CONFIG.columns, { gap: 3, margin: 50, spread: 0.8 });
+    Object.assign(CONFIG.framing.landscape, { mode: 'single', zoom: 1.4 });
+    CONFIG.framing.portrait.panX = 0.5;
     Object.assign(CONFIG.glow, { distance: 19, outerStrength: 6, quality: 0.1 });
     CONFIG.text.size = DEFAULTS.text.size + 10;
     const app = new StreamLightApp();

@@ -83,22 +83,22 @@ export class ColumnManager {
     }
 
     _slots() {
-        const { columnWidth, columnHeight, scale, scaledWidth, columnXs, panOffsets } = computeStageLayout({
+        return computeStageLayout({
             stageWidth: this.view.width,
             stageHeight: this.view.height,
             layout: CONFIG.columns,
             videoWidth: this.videoElement.videoWidth,
             videoHeight: this.videoElement.videoHeight,
+            framing: CONFIG.framing.landscape,
         });
-        const { margin } = CONFIG.columns;
-        return {
-            scale,
-            quarterTurns: ((CONFIG.columns.rotationSteps % 4) + 4) % 4,
-            stripes: columnXs.map((x, i) => ({
-                x, y: margin, width: columnWidth, height: columnHeight,
-                spriteX: scaledWidth / 2 - panOffsets[i], spriteY: columnHeight / 2,
-            })),
-        };
+    }
+
+    get framingView() {
+        return 'landscape';
+    }
+
+    panRoom() {
+        return this._slots().panRoom;
     }
 
     create() {
@@ -409,8 +409,12 @@ export class ColumnManager {
     }
 }
 
-/** The columns as stripes stacked from slot 0 at the bottom, windows onto one camera image framed by CONFIG.vertical. */
+/** The columns as stripes stacked from slot 0 at the bottom, windows onto one camera image framed by CONFIG.framing.portrait. */
 export class StripeManager extends ColumnManager {
+    get framingView() {
+        return 'portrait';
+    }
+
     _slots() {
         return computeStripeLayout({
             viewWidth: this.view.width,
@@ -418,7 +422,7 @@ export class StripeManager extends ColumnManager {
             layout: CONFIG.columns,
             videoWidth: this.videoElement.videoWidth,
             videoHeight: this.videoElement.videoHeight,
-            framing: CONFIG.vertical,
+            framing: CONFIG.framing.portrait,
         });
     }
 

@@ -1,11 +1,10 @@
 // --- Control Panel Orchestrator ---
 import { CONFIG, DEFAULTS } from '../config.js';
 import {
-    LAYOUT_DEFS, VERTICAL_DEFS, VERTICAL_ROTATIONS, activeLayoutDefault, factoryLayout, loadUserLayout, saveUserLayout, clearUserLayout,
+    LAYOUT_DEFS, activeLayoutDefault, assignFraming, factoryDefault, loadUserLayout, saveUserLayout, clearUserLayout,
 } from '../layout-default.js';
 import { createSlider } from './slider.js';
-import { buttonRow } from './layer-controls.js';
-import { markChoice } from './effect-controls.js';
+import { createFramingControls } from './framing-controls.js';
 import { clampPanelWidth, loadPanelWidth, savePanelWidth, clearPanelWidth } from './panel-width.js';
 import { createSequencerControls } from './sequencer-controls.js';
 import { createColorControls } from './color-controls.js';
@@ -29,6 +28,7 @@ const SECTION_DEFS = [
     { key: 'cameras',   title: 'Cámaras',   open: false },
     { key: 'mics',      title: 'Micrófonos', open: false },
     { key: 'layout',    title: 'Layout',    open: false },
+    { key: 'framing',   title: 'Encuadre',  open: false },
     { key: 'effects',   title: 'Movimiento', open: false },
     { key: 'glow',      title: 'Glow Params', open: false },
     { key: 'presets',   title: 'Presets',    open: false },
@@ -48,7 +48,7 @@ export class ControlPanel {
     create() {
         // Applied here and not in refresh(), which runs after a preset load
         // and must keep the preset's layout.
-        this._applyLayout(activeLayoutDefault());
+        this._applyDefault(activeLayoutDefault());
 
         this.element = document.createElement('div');
         this.element.className = 'control-panel hidden';
@@ -141,6 +141,13 @@ export class ControlPanel {
                 case 'layout':
                     this.createLayoutControls(contentEl);
                     break;
+                case 'framing':
+                    this._framingRefresh = createFramingControls(contentEl, {
+                        hasPortraitView: this.app.hasPortraitView,
+                        panRoom: view => this._panRoom(view),
+                        onChange: () => this._applyLayout({}),
+                    });
+                    break;
                 case 'effects':
                     this._movementRefresh = createEffectControls(contentEl, this.app);
                     break;
@@ -195,6 +202,17 @@ export class ControlPanel {
         if (this.app.overlay) this.app.overlay.moveToTop();
     }
 
+    _applyDefault({ layout, framing }) {
+        assignFraming(CONFIG.framing, framing);
+        this._applyLayout(layout);
+        this._framingRefresh?.();
+    }
+
+    _panRoom(view) {
+        const managers = this.app.columnManager.managers ?? [this.app.columnManager];
+        return managers.find(manager => manager.framingView === view).panRoom();
+    }
+
     createLayoutControls(sectionEl) {
         // Ranges keep the values that read as a layout change on a 1080p stage;
         // the slider is fine around the default (config.js) and coarse at the ends.
@@ -229,18 +247,18 @@ export class ControlPanel {
             status.textContent = loadUserLayout() ? 'Default: tuyo' : 'Default: fábrica';
         };
 
-        addButton('Reset', 'Vuelve al default activo: el tuyo si guardaste uno, si no el de fábrica', () => {
-            this._applyLayout(activeLayoutDefault());
+        addButton('Reset', 'Vuelve al default activo (Layout y Encuadre): el tuyo si guardaste uno, si no el de fábrica', () => {
+            this._applyDefault(activeLayoutDefault());
             showLayout();
         });
-        addButton('Guardar como default', 'Guarda Gap, Margin, Radius, Zoom y Spread actuales como tu default', () => {
-            saveUserLayout(CONFIG.columns);
+        addButton('Guardar como default', 'Guarda Gap, Margin, Radius y Spread, y el Encuadre de cada vista, como tu default', () => {
+            saveUserLayout(CONFIG.columns, CONFIG.framing);
             showStatus();
         });
         addButton('Fábrica', 'Valores de fábrica y borra tu default guardado', () => {
-            if (!confirm('¿Volver al Layout de fábrica y borrar tu default guardado?')) return;
+            if (!confirm('¿Volver al Layout y Encuadre de fábrica y borrar tu default guardado?')) return;
             clearUserLayout();
-            this._applyLayout(factoryLayout());
+            this._applyDefault(factoryDefault());
             showLayout();
             showStatus();
         });
@@ -249,21 +267,25 @@ export class ControlPanel {
         sectionEl.appendChild(defaultRow);
         sectionEl.appendChild(statusRow);
 
-        // Rotate: single button cycling 0°/90°/180°/270°, displaying current angle.
+        // The camera's own turn, under both views' Rotación: one button cycling 0°/90°/180°/270°.
         const rotRow = document.createElement('div');
         rotRow.className = 'control-row';
 
         const rotLabel = document.createElement('label');
-        rotLabel.textContent = 'Rotate';
+        rotLabel.textContent = 'Cámara';
 
         const rotBtn = document.createElement('button');
         rotBtn.className = 'rotate-btn';
+        rotBtn.title = 'Giro de la cámara en las dos vistas; la Rotación de cada vista se suma encima';
         const angleText = () => `⟳ ${(((CONFIG.columns.rotationSteps % 4) + 4) % 4) * 90}°`;
         rotBtn.textContent = angleText();
-        this.refreshRotationLabel = () => { rotBtn.textContent = angleText(); };
+        this.refreshRotationLabel = () => {
+            rotBtn.textContent = angleText();
+            this._framingRefresh?.();
+        };
         rotBtn.addEventListener('click', () => {
             this.app.cycleRotation();
-            rotBtn.textContent = angleText();
+            this.refreshRotationLabel();
         });
 
         rotRow.appendChild(rotLabel);
@@ -289,38 +311,6 @@ export class ControlPanel {
         fpsRow.appendChild(fpsLabel);
         fpsRow.appendChild(fpsBtn);
         sectionEl.appendChild(fpsRow);
-
-        if (this.app.hasPortraitView) this._createVerticalControls(sectionEl);
-    }
-
-    /** The portrait view's own camera framing (CONFIG.vertical), shown only while the page draws that view. */
-    _createVerticalControls(sectionEl) {
-        const heading = document.createElement('div');
-        heading.className = 'subhead';
-        heading.textContent = 'Vertical';
-        sectionEl.appendChild(heading);
-        for (const { key, label, min, max, decimals } of VERTICAL_DEFS) {
-            createSlider(sectionEl, {
-                label, min, max, decimals,
-                defaultValue: DEFAULTS.vertical[key], value: CONFIG.vertical[key],
-                onChange: v => {
-                    CONFIG.vertical[key] = v;
-                    this._applyLayout({});
-                },
-            });
-        }
-
-        const title = document.createElement('div');
-        title.className = 'status-line';
-        title.textContent = 'Rotación';
-        sectionEl.appendChild(title);
-        const showRotation = () => markChoice(buttons, i => VERTICAL_ROTATIONS[i] === CONFIG.vertical.rotation);
-        const buttons = buttonRow(sectionEl, VERTICAL_ROTATIONS.map(angle => `${angle}°`), i => {
-            CONFIG.vertical.rotation = VERTICAL_ROTATIONS[i];
-            this._applyLayout({});
-            showRotation();
-        });
-        showRotation();
     }
 
     toggle() {

@@ -16,11 +16,13 @@ export const CONFIG = {
         // Single orientation control: 0=0°, 1=90°, 2=180°, 3=270° (clockwise).
         // Default 3 (270°) = old default rotate90(90°) + 180° flip → upright out of the box.
         rotationSteps: 3,
-        zoom: 1.0,
         spread: 1.0,
     },
-    // The portrait view's camera framing (stage-layout.js computeStripeLayout): zoom over cover, pans in -1..1, rotation in degrees clockwise on top of rotationSteps.
-    vertical: { zoom: 1.0, panX: 0, panY: 0, rotation: 0 },
+    // Each view's camera framing (stage-layout.js): pans -1..1, rotation in degrees clockwise over rotationSteps, landscape mode 'repeat' or 'single'.
+    framing: {
+        landscape: { mode: 'repeat', zoom: 1.0, panX: 0, panY: 0, rotation: 0 },
+        portrait: { zoom: 1.0, panX: 0, panY: 0, rotation: 0 },
+    },
     colors: {
         YELLOW: 0xFFFF00,
         BLUE:   0x55AAFF,
@@ -51,7 +53,7 @@ export const CONFIG = {
 export const DEFAULTS = {
     colors: deepClone(CONFIG.colors),
     columns: deepClone(CONFIG.columns),
-    vertical: deepClone(CONFIG.vertical),
+    framing: deepClone(CONFIG.framing),
     colorFilter: deepClone(CONFIG.colorFilter),
     glow: deepClone(CONFIG.glow),
     text: deepClone(CONFIG.text),

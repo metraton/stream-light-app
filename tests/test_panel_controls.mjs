@@ -9,7 +9,8 @@ import { INTENSITY_MIN, INTENSITY_MAX } from '../js/panel/effect-controls.js';
 import { GLOW_LOOK_DEFS, GLOW_CHOICES, clampGlowLook, createGlowControls } from '../js/panel/glow-controls.js';
 import { CONFIG, DEFAULTS } from '../js/config.js';
 import { installFakeDom } from './helpers/fake-dom.mjs';
-import { LAYOUT_DEFS } from '../js/layout-default.js';
+import { LAYOUT_DEFS, FRAMING_DEFS } from '../js/layout-default.js';
+import { FRAMING_VIEW_KEY, createFramingControls } from '../js/panel/framing-controls.js';
 import { FILTER_DEFS, restoreColorFilter } from '../js/color-filter.js';
 
 function memoryStorage(initial = {}) {
@@ -79,10 +80,72 @@ test('the narrowed ranges are the ones agreed for the panel', () => {
     assert.deepEqual([INTENSITY_MIN, INTENSITY_MAX], [0.5, 1.5]);
     const span = defs => Object.fromEntries(defs.map(({ key, min, max }) => [key, [min, max]]));
     assert.deepEqual(span(GLOW_LOOK_DEFS), { outerStrength: [0, 4] });
-    assert.deepEqual(span(LAYOUT_DEFS), { gap: [0, 40], margin: [0, 40], cornerRadius: [0, 30], zoom: [0.9, 1.3], spread: [0.7, 1.3] });
+    assert.deepEqual(span(LAYOUT_DEFS), { gap: [0, 40], margin: [0, 40], cornerRadius: [0, 30], spread: [0.7, 1.3] });
+    assert.deepEqual(span(FRAMING_DEFS.repeat), { zoom: [0.9, 1.3], panX: [-1, 1], panY: [-1, 1] });
+    assert.deepEqual(span(FRAMING_DEFS.single), { zoom: [1, 2], panX: [-1, 1], panY: [-1, 1] });
+    assert.deepEqual(span(FRAMING_DEFS.portrait), { zoom: [1, 2], panX: [-1, 1], panY: [-1, 1] });
     assert.deepEqual(span(FILTER_DEFS), {
         brightness: [-30, 30], contrast: [0.5, 2], saturation: [0, 2], hue: [-45, 45], temperature: [-40, 40],
     });
+});
+
+test('Encuadre edits one view at a time: the toggle picks it, the mode switches the landscape image, pans grey without room', () => {
+    installFakeDom();
+    const saved = structuredClone(CONFIG.framing);
+    const storage = memoryStorage();
+    const calls = { change: 0, room: [] };
+    const section = document.createElement('div');
+    const refresh = createFramingControls(section, {
+        hasPortraitView: true,
+        panRoom: view => { calls.room.push(view); return view === 'portrait' ? { x: false, y: true } : { x: true, y: false }; },
+        onChange: () => calls.change++,
+        storage,
+    });
+    const buttons = () => section.findAll('btn-grid').flatMap(row => row.children);
+    const button = text => buttons().find(b => b.textContent === text);
+    const active = () => buttons().filter(b => b.classList.contains('is-active')).map(b => b.textContent);
+    const labels = () => section.findAll('slider-row').map(row => row.children[0].textContent);
+    const disabled = () => section.findAll('slider-row').map(row => row.children[1].disabled === true);
+
+    try {
+        assert.deepEqual(active(), ['Horizontal', 'Repetida', '0°']);
+        assert.deepEqual(labels(), ['Zoom', 'Pan X', 'Pan Y']);
+        assert.deepEqual(disabled(), [false, false, true], 'Pan Y greys where the landscape image has no room');
+
+        button('270°').click();
+        assert.equal(CONFIG.framing.landscape.rotation, 270);
+        assert.equal(CONFIG.framing.portrait.rotation, saved.portrait.rotation, 'the other view keeps its angle');
+
+        CONFIG.framing.landscape.zoom = 0.9;
+        button('Una imagen').click();
+        assert.deepEqual([CONFIG.framing.landscape.mode, CONFIG.framing.landscape.zoom], ['single', 1], 'Una imagen never zooms under cover');
+        assert.deepEqual(active(), ['Horizontal', 'Una imagen', '270°']);
+
+        button('Vertical').click();
+        assert.equal(storage.getItem(FRAMING_VIEW_KEY), 'portrait');
+        assert.deepEqual(active(), ['Vertical', `${saved.portrait.rotation}°`], 'no mode row for the portrait view');
+        assert.deepEqual(disabled(), [false, true, false]);
+        button('90°').click();
+        assert.deepEqual([CONFIG.framing.portrait.rotation, CONFIG.framing.landscape.rotation], [90, 270]);
+        assert.equal(calls.change, 3);
+
+        refresh();
+        assert.deepEqual(active(), ['Vertical', '90°'], 'a refresh keeps the edited view');
+    } finally {
+        Object.assign(CONFIG.framing.landscape, saved.landscape);
+        Object.assign(CONFIG.framing.portrait, saved.portrait);
+    }
+});
+
+test('without the portrait view Encuadre has no toggle and edits the landscape framing', () => {
+    installFakeDom();
+    const section = document.createElement('div');
+    createFramingControls(section, {
+        hasPortraitView: false, panRoom: () => ({ x: true, y: true }), onChange() {},
+        storage: memoryStorage({ [FRAMING_VIEW_KEY]: 'portrait' }),
+    });
+    const texts = section.findAll('btn-grid').flatMap(row => row.children).map(b => b.textContent);
+    assert.deepEqual(texts, ['Repetida', 'Una imagen', '0°', '90°', '180°', '270°']);
 });
 
 test('the asymmetric Contrast and Saturate tracks keep their center on the neutral value', () => {

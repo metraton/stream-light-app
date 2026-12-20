@@ -6,7 +6,9 @@ import { CONFIG, DEFAULTS } from '../js/config.js';
 import { loadPreset, savePreset, resetToDefaults } from '../js/panel/preset-manager.js';
 import { computeStripeLayout, quarterTurnOffsets } from '../js/stage-layout.js';
 import { dualPortraitWidth, stageViews, viewRect, fitFilter } from '../js/stage-views.js';
-import { restoreVertical } from '../js/layout-default.js';
+import { restoreFraming } from '../js/layout-default.js';
+
+const restorePortrait = vertical => restoreFraming({ vertical }).portrait;
 import { ColumnManager, StripeManager } from '../js/columns.js';
 
 const VIEW = { viewWidth: 1080, viewHeight: 1920 };
@@ -109,9 +111,9 @@ test('pan -1 and 1 put the window on the frame\'s edges; past them, and zoom und
 });
 
 test('a stored vertical framing is clamped to the slider ranges and missing fields take the factory value', () => {
-    assert.deepEqual(restoreVertical(undefined), DEFAULTS.vertical);
-    assert.deepEqual(restoreVertical({ zoom: 9, panX: -4, panY: 'x' }), { zoom: 2, panX: -1, panY: 0, rotation: 0 });
-    assert.deepEqual(restoreVertical({ zoom: 1.25, panX: 0.5, panY: -0.5, rotation: 90 }), { zoom: 1.25, panX: 0.5, panY: -0.5, rotation: 90 });
+    assert.deepEqual(restorePortrait(undefined), DEFAULTS.framing.portrait);
+    assert.deepEqual(restorePortrait({ zoom: 9, panX: -4, panY: 'x' }), { zoom: 2, panX: -1, panY: 0, rotation: 0 });
+    assert.deepEqual(restorePortrait({ zoom: 1.25, panX: 0.5, panY: -0.5, rotation: 90 }), { zoom: 1.25, panX: 0.5, panY: -0.5, rotation: 90 });
 });
 
 const turnedFor = ({ video, rotation, cameraSteps, framing = {} }) => {
@@ -166,47 +168,63 @@ test('pan limits hold in screen axes after a turn: -1 and 1 put the turned image
     }
 });
 
-test('the view rotation never reaches the landscape columns: their turn is the camera\'s alone', () => {
+test('each view adds only its own Rotación to the camera turn', () => {
     const video = { videoWidth: 1280, videoHeight: 720 };
-    const saved = { rotation: CONFIG.vertical.rotation, steps: CONFIG.columns.rotationSteps };
+    const saved = { framing: structuredClone(CONFIG.framing), steps: CONFIG.columns.rotationSteps };
     CONFIG.columns.rotationSteps = 3;
+    const landscape = Object.create(ColumnManager.prototype);
+    Object.assign(landscape, { view: { width: 1920, height: 1080, scale: 1 }, videoElement: video });
+    const portrait = Object.create(StripeManager.prototype);
+    Object.assign(portrait, { view: { width: 1080, height: 1920, scale: 1 }, videoElement: video });
     try {
         for (const rotation of [0, 90, 180, 270]) {
-            CONFIG.vertical.rotation = rotation;
-            const landscape = Object.create(ColumnManager.prototype);
-            Object.assign(landscape, { view: { width: 1920, height: 1080, scale: 1 }, videoElement: video });
-            const portrait = Object.create(StripeManager.prototype);
-            Object.assign(portrait, { view: { width: 1080, height: 1920, scale: 1 }, videoElement: video });
-            assert.equal(landscape._slots().quarterTurns, 3, `landscape stays at the camera turn with view ${rotation}`);
+            CONFIG.framing.portrait.rotation = rotation;
+            CONFIG.framing.landscape.rotation = 0;
+            assert.equal(landscape._slots().quarterTurns, 3, `landscape stays at the camera turn with portrait ${rotation}`);
             assert.equal(portrait._slots().quarterTurns, (3 + rotation / 90) % 4, `portrait adds ${rotation}`);
+            CONFIG.framing.portrait.rotation = 0;
+            CONFIG.framing.landscape.rotation = rotation;
+            assert.equal(landscape._slots().quarterTurns, (3 + rotation / 90) % 4, `landscape adds ${rotation}`);
+            assert.equal(portrait._slots().quarterTurns, 3, `portrait stays at the camera turn with landscape ${rotation}`);
         }
+        CONFIG.framing.portrait.zoom = 1.8;
+        const before = landscape._slots();
+        CONFIG.framing.portrait.panX = 1;
+        assert.deepEqual(landscape._slots(), before, 'the portrait framing never moves the landscape columns');
     } finally {
-        CONFIG.vertical.rotation = saved.rotation;
+        Object.assign(CONFIG.framing.landscape, saved.framing.landscape);
+        Object.assign(CONFIG.framing.portrait, saved.framing.portrait);
         CONFIG.columns.rotationSteps = saved.steps;
     }
 });
 
 test('a preset saved before Rotación loads at 0, a saved angle loads, a stray one falls back, and Reset recenters', () => {
-    assert.equal(restoreVertical({ zoom: 1.2, panX: 0.1, panY: 0.2 }).rotation, 0);
-    for (const angle of [0, 90, 180, 270]) assert.equal(restoreVertical({ rotation: angle }).rotation, angle);
-    for (const stray of [45, -90, 360, '90', null, NaN]) assert.equal(restoreVertical({ rotation: stray }).rotation, 0, `stray ${stray}`);
+    assert.equal(restorePortrait({ zoom: 1.2, panX: 0.1, panY: 0.2 }).rotation, 0);
+    for (const angle of [0, 90, 180, 270]) assert.equal(restorePortrait({ rotation: angle }).rotation, angle);
+    for (const stray of [45, -90, 360, '90', null, NaN]) assert.equal(restorePortrait({ rotation: stray }).rotation, 0, `stray ${stray}`);
 
     const store = new Map();
     globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k), key: i => [...store.keys()][i], get length() { return store.size; } };
     const app = { exportTweaks: () => ({}), importTweaks() {}, importBase() {}, baseColor: 'camera', resetTweaks() {} };
     store.set('streamlight-preset-old', JSON.stringify({ vertical: { zoom: 1.4, panX: 0.2, panY: -0.2 } }));
-    CONFIG.vertical.rotation = 270;
+    CONFIG.framing.portrait.rotation = 270;
     assert.ok(loadPreset('old', app));
-    assert.equal(CONFIG.vertical.rotation, 0, 'old preset loads at 0');
+    assert.deepEqual(CONFIG.framing.portrait, { zoom: 1.4, panX: 0.2, panY: -0.2, rotation: 0 }, 'an old preset\'s vertical loads as the portrait framing, at 0');
 
-    CONFIG.vertical.rotation = 180;
+    CONFIG.framing.portrait.rotation = 180;
+    Object.assign(CONFIG.framing.landscape, { mode: 'single', rotation: 90 });
     savePreset('turned', app);
-    assert.equal(JSON.parse(store.get('streamlight-preset-turned')).vertical.rotation, 180, 'saved under vertical');
-    CONFIG.vertical.rotation = 0;
+    const saved = JSON.parse(store.get('streamlight-preset-turned'));
+    assert.equal(saved.framing.portrait.rotation, 180, 'saved under framing.portrait');
+    assert.deepEqual([saved.framing.landscape.mode, saved.framing.landscape.rotation], ['single', 90], 'and the landscape framing beside it');
+    assert.equal('vertical' in saved, false);
+    CONFIG.framing.portrait.rotation = 0;
+    Object.assign(CONFIG.framing.landscape, DEFAULTS.framing.landscape);
     assert.ok(loadPreset('turned', app));
-    assert.equal(CONFIG.vertical.rotation, 180, 'saved angle loads');
+    assert.equal(CONFIG.framing.portrait.rotation, 180, 'saved angle loads');
+    assert.deepEqual([CONFIG.framing.landscape.mode, CONFIG.framing.landscape.rotation], ['single', 90]);
     resetToDefaults(app, globalThis.localStorage);
-    assert.equal(CONFIG.vertical.rotation, 0, 'Reset recenters to 0');
+    assert.deepEqual(CONFIG.framing, DEFAULTS.framing, 'Reset recenters both views');
     delete globalThis.localStorage;
 });
 
