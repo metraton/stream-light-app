@@ -5,7 +5,7 @@ import { installFakeDom } from './helpers/fake-dom.mjs';
 import { frame, placeholderCard, litScene } from './helpers/frames.mjs';
 import { describeCameras, reconcileOrder, startupKeys } from '../js/camera-rotation.js';
 import { probeCamera } from '../js/camera.js';
-import { SAMPLE_INTERVAL_MS } from '../js/camera-liveness.js';
+import { PROBE_SAMPLES, SAMPLE_INTERVAL_MS } from '../js/camera-liveness.js';
 import { StreamLightApp } from '../js/app.js';
 import { createCameraControls } from '../js/panel/camera-controls.js';
 
@@ -98,6 +98,20 @@ async function underClock(t, promise) {
     return result;
 }
 
+/** Milliseconds of test `t`'s mocked clock that pass before `promise` settles, advanced `step` at a time. */
+async function elapsedUnderClock(t, promise, step = 50) {
+    let done = false;
+    promise.then(() => { done = true; }, () => { done = true; });
+    let elapsed = 0;
+    while (!done) {
+        t.mock.timers.tick(step);
+        elapsed += step;
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    await promise;
+    return elapsed;
+}
+
 async function advance(t, ms) {
     for (let elapsed = 0; elapsed < ms; elapsed += SAMPLE_INTERVAL_MS) {
         t.mock.timers.tick(SAMPLE_INTERVAL_MS);
@@ -162,6 +176,90 @@ test('Iriun started mid-session rejoins: the idle probe finds it live, the stage
 
     await underClock(t,app.nextCamera());
     assert.equal(app.activeCameraKey, 'Iriun Webcam');
+    app._stopWatchingStage();
+});
+
+const ELGATO = { deviceId: 'id-elgato', label: 'Elgato Facecam' };
+const FULL_PROBE_MS = PROBE_SAMPLES * SAMPLE_INTERVAL_MS;
+
+async function appOnStage(t, devices, stageKey, knownLive = []) {
+    const app = appWith(devices);
+    app._useFeed(await underClock(t, app._openFeed([stageKey])));
+    for (const key of knownLive) app.cameraLiveness.set(key, { live: true, reason: 'live' });
+    return app;
+}
+
+test('0 to a camera a probe found live puts it on stage on its first frame, without the full sampling', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const { stopped } = fakeBrowser({ 'id-iriun': 'live', 'id-logi': 'live' });
+    const app = await appOnStage(t, [LOGI, IRIUN], 'Logitech StreamCam', ['Iriun Webcam']);
+    const ms = await elapsedUnderClock(t, app.nextCamera());
+    assert.equal(app.activeCameraKey, 'Iriun Webcam');
+    assert.ok(ms <= 100, `the switch took ${ms} ms of the clock`);
+    assert.deepEqual(stopped, ['id-logi']);
+    app._stopWatchingStage();
+});
+
+test('the stage camera keeps playing until the next one is live, and is released only then', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const { stopped } = fakeBrowser({ 'id-iriun': 'live', 'id-logi': 'live' });
+    const app = await appOnStage(t, [LOGI, IRIUN], 'Logitech StreamCam');
+    const logiVideo = app.videoElement;
+    const switching = app.nextCamera();
+    await advance(t, FULL_PROBE_MS / 2);
+    assert.equal(app.activeCameraKey, 'Logitech StreamCam');
+    assert.equal(app.videoElement, logiVideo, 'the old feed is still on stage while Iriun is sampled');
+    assert.deepEqual(stopped, []);
+    const ms = FULL_PROBE_MS / 2 + await elapsedUnderClock(t, switching);
+    assert.ok(ms >= FULL_PROBE_MS, 'a camera no probe has checked yet is sampled in full');
+    assert.equal(app.activeCameraKey, 'Iriun Webcam');
+    assert.deepEqual(stopped, ['id-logi']);
+    app._stopWatchingStage();
+});
+
+test('a switch whose camera fails leaves the stage camera playing, never reopened', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const { opened, stopped } = fakeBrowser({ 'id-iriun': 'none', 'id-logi': 'live' });
+    const app = await appOnStage(t, [LOGI, IRIUN], 'Logitech StreamCam', ['Iriun Webcam']);
+    const logiVideo = app.videoElement;
+    await underClock(t, app.nextCamera());
+    assert.equal(app.activeCameraKey, 'Logitech StreamCam');
+    assert.equal(app.videoElement, logiVideo);
+    assert.deepEqual(stopped, ['id-iriun'], 'only the failed camera is released');
+    assert.deepEqual(opened, ['id-logi', 'id-iriun']);
+    assert.deepEqual(app.cameraLiveness.get('Iriun Webcam'), { live: false, reason: 'no-frames' });
+    app._stopWatchingStage();
+});
+
+test('0 pressed while an idle camera is being probed does not wait for the probe', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const { opened } = fakeBrowser({ 'id-iriun': 'live', 'id-logi': 'live', 'id-elgato': 'live' });
+    const app = await appOnStage(t, [LOGI, IRIUN, ELGATO], 'Elgato Facecam', ['Iriun Webcam']);
+    const probing = app._queueProbes();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(opened.at(-1), 'id-logi', 'the StreamCam probe is under way');
+
+    const ms = await elapsedUnderClock(t, app.nextCamera());
+    assert.equal(app.activeCameraKey, 'Iriun Webcam');
+    assert.ok(ms <= 100, `the switch took ${ms} ms of the clock`);
+    assert.equal(app.cameraLiveness.get('Logitech StreamCam'), undefined, 'the probe is still sampling');
+
+    await underClock(t, probing);
+    assert.equal(app.cameraLiveness.get('Logitech StreamCam').live, true);
+    app._stopWatchingStage();
+});
+
+test('a switch to the camera a probe holds waits for that probe instead of opening it twice', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const { opened, stopped } = fakeBrowser({ 'id-iriun': 'live', 'id-logi': 'live' });
+    const app = await appOnStage(t, [LOGI, IRIUN], 'Logitech StreamCam');
+    const probing = app._queueProbes();
+    await new Promise(resolve => setImmediate(resolve));
+    const switching = app.nextCamera();
+    await underClock(t, Promise.all([probing, switching]));
+    assert.equal(app.activeCameraKey, 'Iriun Webcam');
+    assert.deepEqual(opened, ['id-logi', 'id-iriun', 'id-iriun']);
+    assert.deepEqual(stopped, ['id-iriun', 'id-logi'], 'the probe released Iriun before the switch opened it');
     app._stopWatchingStage();
 });
 

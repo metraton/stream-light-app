@@ -120,7 +120,7 @@ try {
         }
         throw new Error(`timed out waiting for ${label}`);
     };
-    const settle = () => evaluate('window._app._cameraWork.then(() => true)');
+    const settle = () => evaluate('Promise.all([window._app._cameraWork, window._app._probeWork]).then(() => true)');
     const cameraState = () => evaluate(`({
         stage: window._app.activeCameraKey,
         liveness: Object.fromEntries([...window._app.cameraLiveness].map(([k, v]) => [k, v.reason])),

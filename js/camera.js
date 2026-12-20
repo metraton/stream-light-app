@@ -1,5 +1,5 @@
 // --- Camera Management ---
-import { classifyLiveness, PROBE_SAMPLES, SAMPLE_INTERVAL_MS } from './camera-liveness.js';
+import { classifyLiveness, isBlackFrame, PROBE_SAMPLES, SAMPLE_INTERVAL_MS } from './camera-liveness.js';
 
 // Quarter turns clockwise, counted like CONFIG.columns.rotationSteps.
 const CAMERA_ROTATION_STEPS = { iriun: 1 };
@@ -79,6 +79,7 @@ const SAMPLE_WIDTH = 128;
 const SAMPLE_HEIGHT = 72;
 const PROBE_SIZE = { width: 640, height: 360 };
 const WATCH_CONFIRM_TICKS = 8;
+const FIRST_FRAME_INTERVAL_MS = 50;
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -104,6 +105,20 @@ export async function probeVideo(videoElement, {
         frames.push(readFrame(videoElement));
     }
     return classifyLiveness(frames);
+}
+
+/** { live, reason } as soon as `videoElement` shows a frame that is not black, polled every FIRST_FRAME_INTERVAL_MS; not live after `timeoutMs`. */
+export async function awaitFirstFrame(videoElement, {
+    timeoutMs = PROBE_SAMPLES * SAMPLE_INTERVAL_MS, intervalMs = FIRST_FRAME_INTERVAL_MS, readFrame = sampleFrame,
+} = {}) {
+    let sawFrame = false;
+    for (let waited = 0; waited < timeoutMs; waited += intervalMs) {
+        await wait(intervalMs);
+        const frame = readFrame(videoElement);
+        if (frame && !isBlackFrame(frame)) return { live: true, reason: 'live' };
+        sawFrame ||= Boolean(frame);
+    }
+    return { live: false, reason: sawFrame ? 'black' : 'no-frames' };
 }
 
 function cameraConstraints(deviceId, size) {
@@ -134,10 +149,10 @@ async function openVideo(deviceId, size) {
 
 const release = stream => stream.getTracks().forEach(track => track.stop());
 
-/** Opens camera `deviceId` as a stage feed near `size`; rejects with NoVideoError (`reason` set), stream released, when it is not live. */
-export async function setupWebcam(deviceId, size = { width: 1280, height: 720 }) {
+/** Opens camera `deviceId` as a stage feed near `size`; rejects with NoVideoError (`reason` set), stream released, when not live (`knownLive`: a first non-black frame suffices). */
+export async function setupWebcam(deviceId, size = { width: 1280, height: 720 }, { knownLive = false } = {}) {
     const { videoElement, stream } = await openVideo(deviceId, size);
-    const verdict = await probeVideo(videoElement);
+    const verdict = await (knownLive ? awaitFirstFrame(videoElement) : probeVideo(videoElement));
     if (!verdict.live) {
         release(stream);
         const error = new Error(`not live (${verdict.reason})`);

@@ -89,6 +89,8 @@ export class StreamLightApp {
         this.activeCameraKey = null;
         this.cameraLiveness = new Map();
         this._cameraWork = Promise.resolve();
+        this._probeWork = Promise.resolve();
+        this._deviceWork = new Map();
         this._stopWatchingStage = () => {};
         this.micState = null;
     }
@@ -107,8 +109,8 @@ export class StreamLightApp {
         this._useFeed(shown);
         this.setup();
         watchCameraDevices(() => this.refreshCameras());
-        this._queueCameraWork(() => this._probeIdleCameras());
-        setInterval(() => this._queueCameraWork(() => this._probeIdleCameras()), REPROBE_MS);
+        this._queueProbes();
+        setInterval(() => this._queueProbes(), REPROBE_MS);
     }
 
     /** True when the page draws the portrait view beside the landscape one (`?dual`). */
@@ -684,8 +686,8 @@ export class StreamLightApp {
     }
 
     // --- Cameras ---
-    // Every camera change runs through _queueCameraWork, one at a time: a burst of devicechange
-    // events and key presses must never open two streams or interleave a list with a switch.
+    // Stage changes run through _queueCameraWork one at a time, probes through _queueProbes beside them so 0
+    // never waits on one; _onDevice keeps the two from opening the same camera at once.
 
     _activeCameraTrack() {
         return this.videoElement?.srcObject?.getVideoTracks()[0];
@@ -699,6 +701,18 @@ export class StreamLightApp {
     _queueCameraWork(work) {
         this._cameraWork = this._cameraWork.then(work).catch(e => console.error('Camera update failed:', e));
         return this._cameraWork;
+    }
+
+    _queueProbes() {
+        this._probeWork = this._probeWork.then(() => this._probeIdleCameras()).catch(e => console.error('Camera probe failed:', e));
+        return this._probeWork;
+    }
+
+    /** Runs `open` once no other open of `deviceId` is in flight. */
+    _onDevice(deviceId, open) {
+        const run = (this._deviceWork.get(deviceId) ?? Promise.resolve()).then(open);
+        this._deviceWork.set(deviceId, run.catch(() => {}));
+        return run;
     }
 
     /** Keys ' and ¿: fade every OBS mic one step down (-1) or up (+1). */
@@ -722,24 +736,24 @@ export class StreamLightApp {
     }
 
     /** Re-read the cameras after one was plugged in, removed or stopped, keeping the one on stage while it can stay. */
-    refreshCameras() {
-        return this._queueCameraWork(async () => {
+    async refreshCameras() {
+        await this._queueCameraWork(async () => {
             await this._listCameras();
             this.panel?.refreshCameras?.();
             await this._showBest();
-            await this._probeIdleCameras();
         });
+        return this._queueProbes();
     }
 
-    rescanCameras() {
-        return this._queueCameraWork(async () => {
+    async rescanCameras() {
+        await this._queueCameraWork(async () => {
             for (const key of [...this.cameraLiveness.keys()]) {
                 if (key !== this.activeCameraKey) this.cameraLiveness.delete(key);
             }
             await this._listCameras();
             this.panel?.refreshCameras?.();
-            await this._probeIdleCameras();
         });
+        return this._queueProbes();
     }
 
     _showBest() {
@@ -748,12 +762,17 @@ export class StreamLightApp {
 
     /** One found live takes the stage only from the test pattern. */
     async _probeIdleCameras() {
+        const stillToProbe = key =>
+            camerasToProbe(this.cameraOrder, this.cameras, this.activeCameraKey, this.cameraLiveness).includes(key);
         for (const key of camerasToProbe(this.cameraOrder, this.cameras, this.activeCameraKey, this.cameraLiveness)) {
             const camera = this.cameras.find(cam => cam.key === key);
-            this.cameraLiveness.set(key, await probeCamera(camera.deviceId));
+            if (!camera) continue;
+            const verdict = await this._onDevice(camera.deviceId, () => (stillToProbe(key) ? probeCamera(camera.deviceId) : null));
+            if (!verdict) continue;
+            this.cameraLiveness.set(key, verdict);
             this.panel?.refreshCameras?.();
         }
-        if (this.activeCameraKey === null) await this._showBest();
+        if (this.activeCameraKey === null) await this._queueCameraWork(() => this._showBest());
     }
 
     /** Panel: take camera `key` in or out of the rotation; disabling the camera on stage moves to the next. */
@@ -784,35 +803,56 @@ export class StreamLightApp {
         this.cameraOrder = order;
     }
 
-    /** Put camera `key` on stage, or the test pattern when it is null; nothing reopens if it is already there. */
+    /** Put camera `key` on stage (the test pattern when null); the stage camera plays on until the next is live, and is never reopened. */
     async _show(key) {
         if (key !== null && key === this.activeCameraKey) return;
         if (key === null && this.activeCameraKey === null) {
             this._setCameraNotice(this._cameraNotice(this.cameraError));
             return;
         }
-        // A camera may refuse a second open while its own stream is still live, so the old one stops first.
+        const keys = rotationFrom(this.cameraOrder, this.cameras, key, this.cameraLiveness);
+        const stageAt = keys.indexOf(this.activeCameraKey);
+        const opened = await this._openFirstLive(stageAt === -1 ? keys : keys.slice(0, stageAt));
+        if (!opened.feed && stageAt !== -1) {
+            this.panel?.refreshCameras?.();
+            return;
+        }
+        const leaving = this._activeCameraTrack();
         this._stopWatchingStage();
-        this._activeCameraTrack()?.stop();
-        this._useFeed(await this._openFeed(rotationFrom(this.cameraOrder, this.cameras, key, this.cameraLiveness)));
+        this._useFeed(this._feedOrPattern(opened));
+        leaving?.stop();
     }
 
     /** Opens the first of `keys` that is live, recording each verdict; the test pattern and a notice when none is. */
     async _openFeed(keys) {
+        return this._feedOrPattern(await this._openFirstLive(keys));
+    }
+
+    _feedOrPattern({ feed, key, error }) {
+        return feed ? { feed, key, notice: null } : { feed: createTestPattern(), key: null, notice: this._cameraNotice(error) };
+    }
+
+    /** Opens the first of `keys` that is live, recording each verdict; { feed: null, key: null, error } when none is. */
+    async _openFirstLive(keys) {
         let error = this.cameraError;
         for (const key of keys) {
             const camera = this.cameras.find(cam => cam.key === key);
+            const knownLive = this.cameraLiveness.get(key)?.live === true;
             try {
-                const feed = await setupWebcam(camera.deviceId, CAMERA_SIZE);
-                this.cameraLiveness.set(key, { live: true, reason: 'live' });
-                return { feed, key, notice: null };
+                // Recorded live while the device is still held, so a probe waiting on it sees it needs none.
+                const feed = await this._onDevice(camera.deviceId, async () => {
+                    const opened = await setupWebcam(camera.deviceId, CAMERA_SIZE, { knownLive });
+                    this.cameraLiveness.set(key, { live: true, reason: 'live' });
+                    return opened;
+                });
+                return { feed, key, error: null };
             } catch (e) {
                 console.error(`Camera "${key}" failed to open (${e.name}):`, e);
                 error = e;
                 this.cameraLiveness.set(key, { live: false, reason: e.reason ?? 'busy' });
             }
         }
-        return { feed: createTestPattern(), key: null, notice: this._cameraNotice(error) };
+        return { feed: null, key: null, error };
     }
 
     _cameraNotice(error) {
