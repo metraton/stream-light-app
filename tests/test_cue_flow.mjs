@@ -242,6 +242,103 @@ test('Escape returns a played mood to the base state', () => {
     assert.deepEqual(live(app), BASE_LIVE);
 });
 
+const ALL_ONE = { color: 1, movement: 1, glow: 1 };
+const SHIFT_B = ['B', 'KeyB', true];
+
+test('Escape after a mood returns to the scene of the last manual change, golpes and easing included', () => {
+    const app = stageApp();
+    app.sequencer.setBPM(97);
+    press(app, '2', 'Digit2');
+    press(app, '4', 'Digit4');
+    press(app, 'w', 'KeyW');
+    press(app, 'f', 'KeyF');
+    press(app, 'c', 'KeyC');
+    app.setGolpe('color', 0.5);
+    app.setGolpe('glow', 2);
+    app.setLayerEasing('movement', 'linear');
+    const manual = { colors: [1, 3], pattern: 'chase', variant: false, movement: 'wave', glow: 'breathe', mood: null, bpm: 97 };
+
+    press(app, ...SHIFT_B);
+    assert.equal(app.currentMood, 'peak');
+    press(app, ...ESCAPE);
+    assert.deepEqual(live(app), manual);
+    assert.deepEqual(app.golpes, { color: 0.5, movement: 1, glow: 2 });
+    assert.equal(app.effectEngine.active.easing, 'linear');
+    assert.equal(app.sequencer.isPlaying, true);
+});
+
+test('a manual change during a mood makes the whole scene the default; a later mood does not', () => {
+    const app = stageApp();
+    press(app, ...SHIFT_X);
+    press(app, 'c', 'KeyC');
+    press(app, ...SHIFT_Z);
+    press(app, ...ESCAPE);
+    assert.deepEqual(live(app), {
+        colors: MOODS.groove.colors, pattern: 'carousel', variant: false,
+        movement: 'equalizer', glow: 'breathe', mood: null, bpm: BASE_STATE.bpm,
+    });
+    assert.deepEqual(app.golpes, MOODS.groove.golpes);
+    assert.equal(app.effectEngine.active.easing, MOODS.groove.easings.movement);
+});
+
+test('a fresh app (a page reload) starts with Escape at the base state, whatever another session set', () => {
+    const before = stageApp();
+    press(before, '3', 'Digit3');
+    before.setGolpe('movement', 4);
+    const app = stageApp();
+    press(app, ...SHIFT_C);
+    press(app, ...ESCAPE);
+    assert.deepEqual(live(app), BASE_LIVE);
+    assert.deepEqual(app.golpes, ALL_ONE);
+});
+
+test('Reset to Defaults plays the base state and makes it the default again; the BPM stays', () => {
+    const app = stageApp();
+    app.sequencer.setBPM(97);
+    press(app, '1', 'Digit1');
+    press(app, 'd', 'KeyD');
+    app.setGolpe('color', 4);
+    app.resetToFactory();
+    const base = { ...BASE_LIVE, bpm: 97 };
+    assert.deepEqual(live(app), base);
+    assert.deepEqual(app.golpes, ALL_ONE);
+    press(app, ...SHIFT_C);
+    press(app, ...ESCAPE);
+    assert.deepEqual(live(app), base);
+    assert.deepEqual(app.golpes, ALL_ONE);
+});
+
+test('manual presses on a cue become the default only when Space commits them', () => {
+    const app = stageApp();
+    press(app, ...BACKSPACE);
+    press(app, '5', 'Digit5');
+    press(app, ...ESCAPE);
+    assert.deepEqual(live(app), BASE_LIVE, 'a cue dropped by Escape leaves the default alone');
+
+    press(app, ...BACKSPACE);
+    press(app, '5', 'Digit5');
+    press(app, ...BACKSPACE);
+    press(app, ...SPACE);
+    press(app, ...ESCAPE);
+    assert.deepEqual(live(app), BASE_LIVE, 'a cue started over drops its presses');
+
+    press(app, ...BACKSPACE);
+    press(app, '5', 'Digit5');
+    press(app, ...SPACE);
+    press(app, ...SHIFT_C);
+    press(app, ...ESCAPE);
+    assert.deepEqual(live(app), { ...BASE_LIVE, colors: [4] });
+});
+
+test('a mood alone on a cue never becomes the default', () => {
+    const app = stageApp();
+    press(app, ...BACKSPACE);
+    press(app, ...SHIFT_C);
+    press(app, ...SPACE);
+    press(app, ...ESCAPE);
+    assert.deepEqual(live(app), BASE_LIVE);
+});
+
 test('BPM stays live with a cue armed, and the commit keeps it', () => {
     const app = stageApp();
     press(app, ...BACKSPACE);

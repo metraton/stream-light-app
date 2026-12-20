@@ -39,6 +39,18 @@ const REPROBE_MS = 20000;
 const DEFAULT_MAX_FPS = 30;
 const FIRST_MOVEMENT = 'expand';
 
+function factoryScene() {
+    const golpes = Object.fromEntries(GOLPE_LAYERS.map(({ layer }) => [layer, DEFAULT_GOLPE]));
+    return {
+        colors: [...BASE_STATE.colors],
+        pattern: BASE_STATE.pattern,
+        variant: false,
+        golpes,
+        movement: { name: BASE_STATE.movement, easing: null },
+        glow: { mode: BASE_STATE.glow, easing: null },
+    };
+}
+
 /** A stored easing is one curve name or an array of them, each known to EASING_MAP. */
 function isEasing(value) {
     const curves = Array.isArray(value) ? value : [value];
@@ -68,6 +80,8 @@ export class StreamLightApp {
         this.tweaks = { movement: {}, glow: {} };
         this._layerGolpes = { movement: DEFAULT_GOLPE, glow: DEFAULT_GOLPE };
         this.stagedChanges = [];
+        this.sceneDefault = factoryScene();
+        this._cueHasManualChange = false;
         // The rotation order (camera-rotation.js) and the cameras the browser lists now;
         // activeCameraKey is null while the test pattern stands in for a camera.
         this.cameraOrder = [];
@@ -237,6 +251,7 @@ export class StreamLightApp {
     /** Step one layer at `golpe` from now, keeping its current step on the grid. */
     setGolpe(layer, golpe) {
         this._setGolpes({ [layer]: golpe });
+        this._manualChange();
         this.refreshPanel();
     }
 
@@ -260,6 +275,7 @@ export class StreamLightApp {
         if (!engine.active) return;
         engine.setEasing(easing);
         this._setTweak(layer, engine.active.name, 'easing', easing);
+        this._manualChange();
         this.refreshPanel();
     }
 
@@ -289,6 +305,7 @@ export class StreamLightApp {
     resetMovementTweak() {
         delete this.tweaks.movement[this.tweakedMovement()];
         this._retunePlaying('movement');
+        if (this.effectEngine.active) this._manualChange();
         this.refreshPanel();
     }
 
@@ -367,9 +384,31 @@ export class StreamLightApp {
         this.glowEngine.restartAt(0);
     }
 
+    /** A manual change (never a mood) makes the live scene the session default; on a cue, its commit does. */
+    _manualChange() {
+        if (this.sequencer.staging) {
+            this._cueHasManualChange = true;
+        } else {
+            this._captureSceneDefault();
+        }
+    }
+
+    _captureSceneDefault() {
+        const seq = this.sequencer;
+        this.sceneDefault = {
+            colors: [...seq.selectedColors],
+            pattern: seq.pattern,
+            variant: seq.variant,
+            golpes: this.golpes,
+            movement: { name: this.currentMovement, easing: structuredClone(this.effectEngine.active?.easing ?? null) },
+            glow: { mode: this.currentGlowMode, easing: structuredClone(this.glowEngine.active?.easing ?? null) },
+        };
+    }
+
     _changeColors(change) {
         change();
         if (!this.sequencer.staging) this.downbeat();
+        this._manualChange();
     }
 
     toggleColor(colorIdx) {
@@ -388,21 +427,25 @@ export class StreamLightApp {
     setPattern(pattern, variant = false) {
         this.sequencer.setPattern(pattern, variant);
         this.clearMood();
+        this._manualChange();
     }
 
     /** Play a movement effect (independent from color) at the movement golpe; easing overrides its own. */
     playMovement(effectName, easing = null) {
         this._dispatch(() => this._playMovement(effectName, easing));
+        this._manualChange();
     }
 
     stopEffect() {
         this._dispatch(() => this._stopMovement());
+        this._manualChange();
     }
 
     /** Set the glow layer to a quick mode (glow-map.js) at the glow golpe; removed mode
      *  names are translated. easing overrides the sequence's own. */
     setGlowMode(requestedMode, easing = null) {
         this._dispatch(() => this._setGlowMode(requestedMode, easing));
+        this._manualChange();
     }
 
     _playMovement(effectName, easing) {
@@ -505,6 +548,7 @@ export class StreamLightApp {
     cue() {
         this.sequencer.startStaging(BASE_STATE.pattern, true);
         this.stagedChanges = [];
+        this._cueHasManualChange = false;
         this.refreshPanel();
     }
 
@@ -519,18 +563,46 @@ export class StreamLightApp {
         this.stagedChanges = [];
         for (const change of changes) change();
         if (res && this.sequencer.selectedColors.join() !== liveColors) this.downbeat();
+        if (this._cueHasManualChange) this._captureSceneDefault();
+        this._cueHasManualChange = false;
         this.refreshPanel();
     }
 
     /** Return every performance layer to BASE_STATE, playing with no colors
-     *  (Escape, Reset to Defaults) with every golpe back to 1 golpe; the BPM stays as it is. Layout, filters,
+     *  with every golpe back to 1 golpe; the BPM stays as it is. Layout, filters,
      *  the base, rotation and the FPS cap are not performance layers and stay as they are. */
     resetToBase() {
         this.sequencer.resetToBase();
         this.stagedChanges = [];
+        this._cueHasManualChange = false;
         this._setGolpes({ color: DEFAULT_GOLPE, movement: DEFAULT_GOLPE, glow: DEFAULT_GOLPE });
         this._resetLayersToBase();
         this.refreshPanel();
+    }
+
+    /** Escape: drop the mood and any cue and play the session default; the BPM, base and layout stay. */
+    restoreSceneDefault() {
+        const scene = this.sceneDefault;
+        this.sequencer.resetToBase();
+        this.stagedChanges = [];
+        this._cueHasManualChange = false;
+        this.sequencer.setColors(scene.colors);
+        this.sequencer.setPattern(scene.pattern, scene.variant);
+        this._setGolpes(scene.golpes);
+        if (scene.movement.name === 'none') {
+            this._stopMovement();
+        } else {
+            this._playMovement(scene.movement.name, scene.movement.easing);
+        }
+        this._setGlowMode(scene.glow.mode, scene.glow.easing);
+        this.currentMood = null;
+        this.refreshPanel();
+    }
+
+    /** Reset to Defaults: BASE_STATE on stage and as the session default. */
+    resetToFactory() {
+        this.sceneDefault = factoryScene();
+        this.resetToBase();
     }
 
     /** Movement, glow and mood to BASE_STATE; the sequencer resets itself. */

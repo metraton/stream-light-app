@@ -1,7 +1,7 @@
 // --- Scene states: the base state and the moods (single source of truth) ---
 // A scene state sets every performance layer at once: colors, pattern,
-// movement and glow; BASE_STATE.bpm is only the startup BPM. Startup, Escape, the cue baseline and Reset to
-// Defaults all return to BASE_STATE; the keyboard (shortcuts.js) and the panel
+// movement and glow; BASE_STATE.bpm is only the startup BPM. Startup, the cue baseline and Reset to
+// Defaults return to BASE_STATE, and so does Escape until a manual change (app.js sceneDefault); the keyboard (shortcuts.js) and the panel
 // (sequencer-controls.js) both read the mood list from here.
 //
 // Colors are sequencer indices: -1=Empty, 0=Yellow, 1=Blue, 2=Red, 3=Green,

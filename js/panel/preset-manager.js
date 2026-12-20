@@ -126,7 +126,7 @@ export function createPresetControls(sectionEl, app) {
     resetBtn.textContent = 'Reset to Defaults';
     resetBtn.addEventListener('click', () => {
         resetToDefaults(app);
-        app.resetToBase();
+        app.resetToFactory();
         applyLoadedState(app);
     });
     resetRow.appendChild(resetBtn);

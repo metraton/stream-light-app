@@ -1,5 +1,5 @@
 // One golpe per layer beside the BPM: color, movement and glow each step at
-// their own, moods set all three, Escape returns them to 1 golpe.
+// their own, moods set all three, Reset to Defaults returns them to 1 golpe.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDom } from './helpers/fake-dom.mjs';
@@ -133,7 +133,7 @@ test('every mood sets the three golpes and never the BPM; a cue waits for the co
     assert.deepEqual(app.golpes, expected.peak, 'committed');
 });
 
-test('a manual golpe holds through patterns, movements, glows and cues until a mood or Escape', () => {
+test('a manual golpe holds through patterns, movements, glows and cues until a mood; Escape keeps the last manual ones', () => {
     const app = stageApp();
     press(app, 'X', 'KeyX', true);
     app.setGolpe('color', 0.25);
@@ -149,11 +149,16 @@ test('a manual golpe holds through patterns, movements, glows and cues until a m
     app.setGolpe('movement', 4);
     app.sequencer.setBPM(140);
     press(app, 'Escape', 'Escape');
-    assert.deepEqual(app.golpes, ALL_ONE, 'Escape returns all three to 1 golpe');
+    const lastManual = { ...MOODS.calm.golpes, movement: 4 };
+    assert.deepEqual(app.golpes, lastManual, 'Escape returns to the golpes of the last manual change');
     assert.equal(app.sequencer.bpm, 140, 'Escape keeps the BPM');
     press(app, 's', 'KeyS');
     press(app, 'x', 'KeyX');
-    assert.deepEqual(golpesPerBeat(app), { color: 1, movement: 1, glow: 1 });
+    assert.deepEqual(golpesPerBeat(app), lastManual);
+    app.resetToFactory();
+    assert.deepEqual(app.golpes, ALL_ONE, 'Reset to Defaults returns all three to 1 golpe');
+    press(app, 'Escape', 'Escape');
+    assert.deepEqual(app.golpes, ALL_ONE, 'and Escape after it stays there');
 });
 
 test('no pattern or effect carries a rate of its own, and moods carry golpes, not rates', () => {

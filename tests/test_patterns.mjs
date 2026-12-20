@@ -40,7 +40,7 @@ test('playback is on at startup, so the first color advances frames with no play
 
 test('Escape after a Shift+Space pause returns to playing with no colors', () => {
     const seq = new ColorSequencer();
-    const app = { sequencer: seq, refreshPanel() {}, resetToBase: () => seq.resetToBase() };
+    const app = { sequencer: seq, refreshPanel() {}, restoreSceneDefault: () => seq.resetToBase() };
     resolveShortcut(SHIFT_SPACE)(app);
     assert.equal(seq.isPlaying, false);
     seq.toggleColor(0);
