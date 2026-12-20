@@ -79,9 +79,8 @@ export class StreamLightApp {
         // Panel tweaks per effect ({ easing, intensity }) over the frozen definitions.
         this.tweaks = { movement: {}, glow: {} };
         this._layerGolpes = { movement: DEFAULT_GOLPE, glow: DEFAULT_GOLPE };
-        this.stagedChanges = [];
         this.sceneDefault = factoryScene();
-        this._cueHasManualChange = false;
+        this._clearCue();
         // The rotation order (camera-rotation.js) and the cameras the browser lists now;
         // activeCameraKey is null while the test pattern stands in for a camera.
         this.cameraOrder = [];
@@ -251,6 +250,7 @@ export class StreamLightApp {
     /** Step one layer at `golpe` from now, keeping its current step on the grid. */
     setGolpe(layer, golpe) {
         this._setGolpes({ [layer]: golpe });
+        if (this.sequencer.staging) this._cueGolpes[layer] = golpe;
         this._manualChange();
         this.refreshPanel();
     }
@@ -406,6 +406,7 @@ export class StreamLightApp {
     }
 
     _changeColors(change) {
+        if (this.sequencer.staging) this._cueTouchedColors = true;
         change();
         if (!this.sequencer.staging) this.downbeat();
         this._manualChange();
@@ -506,6 +507,7 @@ export class StreamLightApp {
      *  @param {object} mood - mood definition
      *  @param {string|null} moodKey - mood name, for the active-state highlight */
     applyMood(mood, moodKey = null) {
+        if (this.sequencer.staging) this._cueTouchedColors = true;
         this.sequencer.setColors(mood.colors);
         this.sequencer.setPattern(mood.pattern);
         if (!this.sequencer.staging) this.downbeat();
@@ -542,60 +544,50 @@ export class StreamLightApp {
 
     /** CUE (Backspace / panel Cue): stage a new combo while the live rotation
      *  keeps playing. Colors, pattern, movement, glow and mood pressed meanwhile
-     *  wait for the commit, which starts from the base movement, glow and mood
-     *  and replays them in press order; BPM stays live. Cueing again starts the
-     *  combo over. */
+     *  wait for the commit, which starts from the session default (its colors only
+     *  when none were pressed) and replays them in press order; BPM stays live.
+     *  Cueing again starts the combo over. */
     cue() {
-        this.sequencer.startStaging(BASE_STATE.pattern, true);
-        this.stagedChanges = [];
-        this._cueHasManualChange = false;
+        this.sequencer.startStaging(this.sceneDefault.pattern, true);
+        this.sequencer.pendingVariant = this.sceneDefault.variant;
+        this._clearCue();
         this.refreshPanel();
     }
 
     /** Commit a cue (Space / panel Play while staging): pending -> live, play
-     *  from 0, reset layers when the cue asked, run the staged changes in press
-     *  order; a commit that changes the colors is the downbeat. */
+     *  from 0, the other layers from the session default when the cue asked, then the
+     *  staged changes in press order; a commit that changes the colors is the downbeat. */
     commitCue() {
+        const scene = this.sceneDefault;
         const liveColors = this.sequencer.selectedColors.join();
+        if (this.sequencer.staging && !this._cueTouchedColors) this.sequencer.pendingColors = [...scene.colors];
         const res = this.sequencer.commitStaged();
-        if (res && res.fullReset) this._resetLayersToBase();
+        if (res && res.fullReset) this._playSceneLayers(scene, { ...scene.golpes, ...this._cueGolpes });
         const changes = this.stagedChanges;
-        this.stagedChanges = [];
+        const captures = this._cueHasManualChange;
+        this._clearCue();
         for (const change of changes) change();
         if (res && this.sequencer.selectedColors.join() !== liveColors) this.downbeat();
-        if (this._cueHasManualChange) this._captureSceneDefault();
-        this._cueHasManualChange = false;
+        if (captures) this._captureSceneDefault();
         this.refreshPanel();
     }
 
-    /** Return every performance layer to BASE_STATE, playing with no colors
-     *  with every golpe back to 1 golpe; the BPM stays as it is. Layout, filters,
-     *  the base, rotation and the FPS cap are not performance layers and stay as they are. */
+    _clearCue() {
+        this.stagedChanges = [];
+        this._cueHasManualChange = false;
+        this._cueTouchedColors = false;
+        this._cueGolpes = {};
+    }
+
+    /** Escape: every performance layer to BASE_STATE, playing with no colors and
+     *  every golpe at 1; the BPM stays, and so does the session default, which the next
+     *  cue commit starts from. Layout, filters, the base, rotation and the FPS cap are
+     *  not performance layers and stay as they are. */
     resetToBase() {
+        const factory = factoryScene();
         this.sequencer.resetToBase();
-        this.stagedChanges = [];
-        this._cueHasManualChange = false;
-        this._setGolpes({ color: DEFAULT_GOLPE, movement: DEFAULT_GOLPE, glow: DEFAULT_GOLPE });
-        this._resetLayersToBase();
-        this.refreshPanel();
-    }
-
-    /** Escape: drop the mood and any cue and play the session default; the BPM, base and layout stay. */
-    restoreSceneDefault() {
-        const scene = this.sceneDefault;
-        this.sequencer.resetToBase();
-        this.stagedChanges = [];
-        this._cueHasManualChange = false;
-        this.sequencer.setColors(scene.colors);
-        this.sequencer.setPattern(scene.pattern, scene.variant);
-        this._setGolpes(scene.golpes);
-        if (scene.movement.name === 'none') {
-            this._stopMovement();
-        } else {
-            this._playMovement(scene.movement.name, scene.movement.easing);
-        }
-        this._setGlowMode(scene.glow.mode, scene.glow.easing);
-        this.currentMood = null;
+        this._clearCue();
+        this._playSceneLayers(factory, factory.golpes);
         this.refreshPanel();
     }
 
@@ -605,15 +597,16 @@ export class StreamLightApp {
         this.resetToBase();
     }
 
-    /** Movement, glow and mood to BASE_STATE; the sequencer resets itself. */
-    _resetLayersToBase() {
-        if (BASE_STATE.movement === 'none') {
+    /** The golpes, movement and glow of `scene` on stage, and no mood; colors and pattern are the sequencer's. */
+    _playSceneLayers(scene, golpes) {
+        this._setGolpes(golpes);
+        if (scene.movement.name === 'none') {
             this._stopMovement();
         } else {
-            this._playMovement(BASE_STATE.movement, null);
+            this._playMovement(scene.movement.name, scene.movement.easing);
         }
-        this._setGlowMode(BASE_STATE.glow, null);
-        this.currentMood = BASE_STATE.mood;
+        this._setGlowMode(scene.glow.mode, scene.glow.easing);
+        this.currentMood = null;
     }
 
     /** Re-render columns from the ColorSequencer's current frame, the single

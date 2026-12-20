@@ -130,7 +130,7 @@ export function resolveShortcut(e) {
     }
 
     if (key === 'Escape') {
-        return (app) => app.restoreSceneDefault();
+        return (app) => app.resetToBase();
     }
 
     // On Spanish and Latin American layouts Shift+'+' is '*' on code BracketRight,
