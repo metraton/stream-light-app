@@ -25,6 +25,9 @@ import {
     describeCameras, reconcileOrder, rotationKeys, nextCameraKey, cameraToShow, rotationFrom, startupKeys,
     camerasToProbe, setCameraEnabled, moveCamera, loadCameraOrder, saveCameraOrder,
 } from './camera-rotation.js';
+import {
+    assignFraming, framingFor, loadCameraFramings, restoreFraming, rotationStepsFor, storeCameraFraming,
+} from './camera-framing.js';
 import { ControlPanel } from './panel/panel.js';
 import { INTENSITY_MIN, INTENSITY_MAX } from './panel/effect-controls.js';
 
@@ -88,6 +91,8 @@ export class StreamLightApp {
         this.cameraError = null;
         this.activeCameraKey = null;
         this.cameraLiveness = new Map();
+        this.cameraFramings = {};
+        this.framingStorage = null;
         this._cameraWork = Promise.resolve();
         this._probeWork = Promise.resolve();
         this._deviceWork = new Map();
@@ -101,6 +106,8 @@ export class StreamLightApp {
      */
     async start() {
         this.cameraOrder = loadCameraOrder();
+        this.framingStorage = localStorage;
+        this.cameraFramings = loadCameraFramings(this.framingStorage);
         await this._listCameras();
         const [, shown] = await Promise.all([
             this.createPixiApp(),
@@ -675,6 +682,7 @@ export class StreamLightApp {
     /** Cycle orientation 0°→90°→180°→270°→0°. Returns the new step (0-3). */
     cycleRotation() {
         CONFIG.columns.rotationSteps = (((CONFIG.columns.rotationSteps || 0) + 1) % 4);
+        this.storeFraming();
         this.columnManager.rebuild();
         this.reapplyColors();
         if (this.overlay) this.overlay.moveToTop();
@@ -693,9 +701,26 @@ export class StreamLightApp {
         return this.videoElement?.srcObject?.getVideoTracks()[0];
     }
 
-    /** Reset the orientation to the live camera's default, overriding any manual rotation. */
+    /** The orientation the live camera keeps (Cámara ⟳), else its built-in default. */
     _applyCameraRotation() {
+        CONFIG.columns.rotationSteps = rotationStepsFor(
+            this.cameraFramings, this.activeCameraKey, defaultRotationSteps(this._activeCameraTrack()?.label),
+        );
+    }
+
+    /** Keep CONFIG.framing and the base turn as the on-stage camera's own; the test pattern's are never kept. */
+    storeFraming() {
+        if (this.activeCameraKey === null) return;
+        this.cameraFramings = storeCameraFraming(this.cameraFramings, this.activeCameraKey, {
+            framing: CONFIG.framing, rotationSteps: CONFIG.columns.rotationSteps,
+        }, this.framingStorage);
+    }
+
+    /** Return the on-stage camera's Encuadre to factory and its base turn to its built-in default, and keep them. */
+    resetCameraFraming() {
+        assignFraming(CONFIG.framing, restoreFraming());
         CONFIG.columns.rotationSteps = defaultRotationSteps(this._activeCameraTrack()?.label);
+        this.storeFraming();
     }
 
     _queueCameraWork(work) {
@@ -889,6 +914,7 @@ export class StreamLightApp {
         this._setCameraNotice(notice);
         if (key !== null) {
             this._applyCameraRotation();
+            assignFraming(CONFIG.framing, framingFor(this.cameraFramings, key));
             // A camera that disconnects or fails ends its track, which devicechange may never report.
             this._activeCameraTrack().addEventListener('ended', () => this.refreshCameras(), { once: true });
             this._stopWatchingStage = watchLiveness(feed.videoElement, verdict => this._stageLost(key, verdict));

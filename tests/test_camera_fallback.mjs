@@ -8,6 +8,8 @@ import { probeCamera } from '../js/camera.js';
 import { PROBE_SAMPLES, SAMPLE_INTERVAL_MS } from '../js/camera-liveness.js';
 import { StreamLightApp } from '../js/app.js';
 import { createCameraControls } from '../js/panel/camera-controls.js';
+import { CONFIG, DEFAULTS } from '../js/config.js';
+import { CAMERA_FRAMING_KEY, loadCameraFramings } from '../js/camera-framing.js';
 
 const LOGI = { deviceId: 'id-logi', label: 'Logitech StreamCam' };
 const IRIUN = { deviceId: 'id-iriun', label: 'Iriun Webcam' };
@@ -279,6 +281,111 @@ test('the Cámaras section lists each camera live or not, marks the stage camera
     assert.deepEqual(rows, [['Iriun Webcam', 'sin señal'], ['● Logitech StreamCam', 'en vivo'], ['OBS Virtual Camera', '…']]);
     section.querySelector('.camera-rescan').click();
     assert.equal(rescans, 1);
+});
+
+function memoryStorage() {
+    const items = new Map();
+    return { getItem: key => items.get(key) ?? null, setItem: (key, value) => items.set(key, String(value)) };
+}
+
+const onStage = () => ({ framing: structuredClone(CONFIG.framing), rotationSteps: CONFIG.columns.rotationSteps });
+
+function restoreStage() {
+    Object.assign(CONFIG.framing.landscape, DEFAULTS.framing.landscape);
+    Object.assign(CONFIG.framing.portrait, DEFAULTS.framing.portrait);
+    CONFIG.columns.rotationSteps = DEFAULTS.columns.rotationSteps;
+}
+
+test('each camera keeps its own Encuadre and turn in both views: key 0 swaps them back and forth, and a reload brings them back', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    fakeBrowser({ 'id-iriun': 'live', 'id-logi': 'live' });
+    const storage = memoryStorage();
+    const app = appWith([LOGI, IRIUN]);
+    app.framingStorage = storage;
+    try {
+        app._useFeed(await underClock(t, app._openFeed(['Logitech StreamCam'])));
+        app.cameraLiveness.set('Iriun Webcam', { live: true, reason: 'live' });
+        assert.deepEqual(onStage(), { framing: DEFAULTS.framing, rotationSteps: 0 }, 'a camera never framed starts at factory and its built-in turn');
+
+        CONFIG.framing.portrait.rotation = 270;
+        Object.assign(CONFIG.framing.landscape, { mode: 'single', zoom: 1.5, panY: -0.6, rotation: 90 });
+        CONFIG.columns.rotationSteps = 2;
+        app.storeFraming();
+        const logi = onStage();
+
+        await underClock(t, app.nextCamera());
+        assert.equal(app.activeCameraKey, 'Iriun Webcam');
+        assert.deepEqual(onStage(), { framing: DEFAULTS.framing, rotationSteps: 1 }, 'Iriun starts at factory and its built-in quarter turn');
+        Object.assign(CONFIG.framing.portrait, { rotation: 0, zoom: 1.3, panX: 0.4 });
+        app.storeFraming();
+        const iriun = onStage();
+
+        for (let round = 0; round < 2; round++) {
+            await underClock(t, app.nextCamera());
+            assert.deepEqual(onStage(), logi, `round ${round}: the StreamCam comes back with its portrait 270 and its landscape`);
+            await underClock(t, app.nextCamera());
+            assert.deepEqual(onStage(), iriun, `round ${round}: Iriun keeps its own portrait 0`);
+        }
+        app._stopWatchingStage();
+
+        const reloaded = appWith([LOGI, IRIUN]);
+        reloaded.framingStorage = storage;
+        reloaded.cameraFramings = loadCameraFramings(storage);
+        restoreStage();
+        reloaded._useFeed(await underClock(t, reloaded._openFeed(['Logitech StreamCam'])));
+        assert.deepEqual(onStage(), logi, 'after a reload the StreamCam comes back as it was framed');
+        reloaded._stopWatchingStage();
+    } finally {
+        restoreStage();
+    }
+});
+
+test('Reset of the on-stage camera returns only its Encuadre and turn to factory; the test pattern\'s framing is never kept', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    fakeBrowser({ 'id-iriun': 'live', 'id-logi': 'live' });
+    const storage = memoryStorage();
+    const app = appWith([LOGI, IRIUN]);
+    app.framingStorage = storage;
+    try {
+        app.storeFraming();
+        assert.equal(storage.getItem(CAMERA_FRAMING_KEY), null, 'nothing is kept while the test pattern stands in');
+
+        app._useFeed(await underClock(t, app._openFeed(['Iriun Webcam'])));
+        CONFIG.framing.portrait.rotation = 90;
+        CONFIG.columns.rotationSteps = 3;
+        app.storeFraming();
+        app._stopWatchingStage();
+        app._useFeed(await underClock(t, app._openFeed(['Logitech StreamCam'])));
+        CONFIG.framing.landscape.zoom = 1.2;
+        CONFIG.columns.rotationSteps = 2;
+        app.storeFraming();
+
+        app.resetCameraFraming();
+        assert.deepEqual(onStage(), { framing: DEFAULTS.framing, rotationSteps: 0 }, 'the StreamCam is back at factory and its built-in turn');
+        const kept = loadCameraFramings(storage);
+        assert.deepEqual({ ...kept['Logitech StreamCam'] }, { ...DEFAULTS.framing, rotationSteps: 0 }, 'and kept so');
+        assert.equal(kept['Iriun Webcam'].portrait.rotation, 90, 'Iriun is untouched');
+        assert.equal(kept['Iriun Webcam'].rotationSteps, 3);
+        app._stopWatchingStage();
+    } finally {
+        restoreStage();
+    }
+});
+
+test('Cámara ⟳ keeps the new turn for the on-stage camera', () => {
+    const storage = memoryStorage();
+    const app = new StreamLightApp();
+    app.framingStorage = storage;
+    app.activeCameraKey = 'Iriun Webcam';
+    app.columnManager = { rebuild() {} };
+    app.reapplyColors = () => {};
+    try {
+        CONFIG.columns.rotationSteps = 1;
+        assert.equal(app.cycleRotation(), 2);
+        assert.equal(loadCameraFramings(storage)['Iriun Webcam'].rotationSteps, 2);
+    } finally {
+        restoreStage();
+    }
 });
 
 test('a stage camera that freezes is dropped from the rotation and the next live camera takes the stage', async t => {

@@ -9,7 +9,8 @@ import { INTENSITY_MIN, INTENSITY_MAX } from '../js/panel/effect-controls.js';
 import { GLOW_LOOK_DEFS, GLOW_CHOICES, clampGlowLook, createGlowControls } from '../js/panel/glow-controls.js';
 import { CONFIG, DEFAULTS } from '../js/config.js';
 import { installFakeDom } from './helpers/fake-dom.mjs';
-import { LAYOUT_DEFS, FRAMING_DEFS } from '../js/layout-default.js';
+import { LAYOUT_DEFS } from '../js/layout-default.js';
+import { FRAMING_DEFS } from '../js/camera-framing.js';
 import { FRAMING_VIEW_KEY, createFramingControls } from '../js/panel/framing-controls.js';
 import { FILTER_DEFS, restoreColorFilter } from '../js/color-filter.js';
 
@@ -98,9 +99,11 @@ test('Encuadre edits one view at a time: the toggle picks it, the mode switches 
     const refresh = createFramingControls(section, {
         hasPortraitView: true,
         panRoom: view => { calls.room.push(view); return view === 'portrait' ? { x: false, y: true } : { x: true, y: false }; },
+        cameraName: () => 'Iriun Webcam',
         onChange: () => calls.change++,
         storage,
     });
+    const line = className => section.findAll(className)[0].textContent;
     const buttons = () => section.findAll('btn-grid').flatMap(row => row.children);
     const button = text => buttons().find(b => b.textContent === text);
     const active = () => buttons().filter(b => b.classList.contains('is-active')).map(b => b.textContent);
@@ -108,9 +111,16 @@ test('Encuadre edits one view at a time: the toggle picks it, the mode switches 
     const disabled = () => section.findAll('slider-row').map(row => row.children[1].disabled === true);
 
     try {
+        assert.equal(line('framing-camera'), 'Cámara: Iriun Webcam', 'the section names the camera it frames');
         assert.deepEqual(active(), ['Horizontal', 'Repetida', '0°']);
         assert.deepEqual(labels(), ['Zoom', 'Pan X', 'Pan Y']);
         assert.deepEqual(disabled(), [false, false, true], 'Pan Y greys where the landscape image has no room');
+        assert.equal(line('framing-pan-hint'), '', 'nothing held at a centered pan');
+        CONFIG.framing.landscape.panY = -0.8;
+        refresh();
+        assert.equal(line('framing-pan-hint'), 'Sin margen ahora, se aplica al haberlo: Pan Y -0.8', 'a held pan says it waits for room');
+        assert.equal(CONFIG.framing.landscape.panY, -0.8, 'and keeps its value');
+        CONFIG.framing.landscape.panY = 0;
 
         button('270°').click();
         assert.equal(CONFIG.framing.landscape.rotation, 270);
@@ -141,11 +151,12 @@ test('without the portrait view Encuadre has no toggle and edits the landscape f
     installFakeDom();
     const section = document.createElement('div');
     createFramingControls(section, {
-        hasPortraitView: false, panRoom: () => ({ x: true, y: true }), onChange() {},
+        hasPortraitView: false, panRoom: () => ({ x: true, y: true }), cameraName: () => null, onChange() {},
         storage: memoryStorage({ [FRAMING_VIEW_KEY]: 'portrait' }),
     });
     const texts = section.findAll('btn-grid').flatMap(row => row.children).map(b => b.textContent);
     assert.deepEqual(texts, ['Repetida', 'Una imagen', '0°', '90°', '180°', '270°']);
+    assert.equal(section.findAll('framing-camera')[0].textContent, 'Cámara: patrón de prueba (no se guarda)');
 });
 
 test('the asymmetric Contrast and Saturate tracks keep their center on the neutral value', () => {

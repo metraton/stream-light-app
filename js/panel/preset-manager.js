@@ -12,7 +12,7 @@ import { CONFIG, DEFAULTS } from '../config.js';
 import { restoreColorFilter, migrateLegacyFilters } from '../color-filter.js';
 import { activeEffect, clearEffect, loadEffect, presetEffect, restoreEffect } from '../effect-choice.js';
 import { restoreTextSettings } from '../overlay-text.js';
-import { activeLayoutDefault, assignFraming, clampLayoutFields, pickLayout, restoreFraming } from '../layout-default.js';
+import { activeLayoutDefault, clampLayoutFields, pickLayout } from '../layout-default.js';
 import { clampGlowLook } from './glow-controls.js';
 import { BASE_CAMERA } from '../base-color.js';
 
@@ -22,7 +22,6 @@ export function savePreset(name, app) {
     const data = {
         colors: { ...CONFIG.colors },
         columns: pickLayout(CONFIG.columns),
-        framing: restoreFraming({ framing: CONFIG.framing }),
         colorFilter: restoreColorFilter(CONFIG.colorFilter),
         effect: restoreEffect(activeEffect(CONFIG)),
         glow: { ...CONFIG.glow },
@@ -48,7 +47,6 @@ export function loadPreset(name, app) {
         if (data.columns) {
             Object.assign(CONFIG.columns, clampLayoutFields(data.columns));
         }
-        assignFraming(CONFIG.framing, restoreFraming(data));
         if (data.colorFilter) {
             Object.assign(CONFIG.colorFilter, restoreColorFilter(data.colorFilter));
         } else if (data.filters) {
@@ -83,16 +81,14 @@ export function deletePreset(name) {
 }
 
 /** Restore colors, filters, the effect (none on), glow look, text look, every
- *  speed tweak and the base (Cámara) to their factory values, and the layout and both views' framing to
- *  the active layout default: the user's saved one ("Guardar como default" in Layout) when it exists,
- *  otherwise factory. The rotation is kept: the camera sets it, not the defaults. Whether the
+ *  speed tweak and the base (Cámara) to their factory values, and the layout to the active layout
+ *  default: the user's saved one ("Guardar como default" in Layout) when it exists, otherwise
+ *  factory. The turn and Encuadre are kept: they belong to the camera. Whether the
  *  text shows is kept too, like any other live toggle. */
 export function resetToDefaults(app, storage = localStorage) {
     const { rotationSteps } = CONFIG.columns;
-    const { layout, framing } = activeLayoutDefault(storage);
     Object.assign(CONFIG.colors, DEFAULTS.colors);
-    Object.assign(CONFIG.columns, DEFAULTS.columns, layout, { rotationSteps });
-    assignFraming(CONFIG.framing, framing);
+    Object.assign(CONFIG.columns, DEFAULTS.columns, activeLayoutDefault(storage), { rotationSteps });
     Object.assign(CONFIG.colorFilter, restoreColorFilter(DEFAULTS.colorFilter));
     clearEffect(CONFIG);
     Object.assign(CONFIG.glow, DEFAULTS.glow);

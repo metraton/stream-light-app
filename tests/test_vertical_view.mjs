@@ -6,9 +6,9 @@ import { CONFIG, DEFAULTS } from '../js/config.js';
 import { loadPreset, savePreset, resetToDefaults } from '../js/panel/preset-manager.js';
 import { computeStripeLayout, quarterTurnOffsets } from '../js/stage-layout.js';
 import { dualPortraitWidth, stageViews, viewRect, fitFilter } from '../js/stage-views.js';
-import { restoreFraming } from '../js/layout-default.js';
+import { restoreFraming } from '../js/camera-framing.js';
 
-const restorePortrait = vertical => restoreFraming({ vertical }).portrait;
+const restorePortrait = portrait => restoreFraming({ portrait }).portrait;
 import { ColumnManager, StripeManager } from '../js/columns.js';
 
 const VIEW = { viewWidth: 1080, viewHeight: 1920 };
@@ -198,7 +198,7 @@ test('each view adds only its own Rotación to the camera turn', () => {
     }
 });
 
-test('a preset saved before Rotación loads at 0, a saved angle loads, a stray one falls back, and Reset recenters', () => {
+test('a stored Rotación loads, a stray one falls back to 0, and presets neither save nor load the camera\'s framing', () => {
     assert.equal(restorePortrait({ zoom: 1.2, panX: 0.1, panY: 0.2 }).rotation, 0);
     for (const angle of [0, 90, 180, 270]) assert.equal(restorePortrait({ rotation: angle }).rotation, angle);
     for (const stray of [45, -90, 360, '90', null, NaN]) assert.equal(restorePortrait({ rotation: stray }).rotation, 0, `stray ${stray}`);
@@ -206,26 +206,24 @@ test('a preset saved before Rotación loads at 0, a saved angle loads, a stray o
     const store = new Map();
     globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k), key: i => [...store.keys()][i], get length() { return store.size; } };
     const app = { exportTweaks: () => ({}), importTweaks() {}, importBase() {}, baseColor: 'camera', resetTweaks() {} };
-    store.set('streamlight-preset-old', JSON.stringify({ vertical: { zoom: 1.4, panX: 0.2, panY: -0.2 } }));
-    CONFIG.framing.portrait.rotation = 270;
-    assert.ok(loadPreset('old', app));
-    assert.deepEqual(CONFIG.framing.portrait, { zoom: 1.4, panX: 0.2, panY: -0.2, rotation: 0 }, 'an old preset\'s vertical loads as the portrait framing, at 0');
+    try {
+        CONFIG.framing.portrait.rotation = 180;
+        Object.assign(CONFIG.framing.landscape, { mode: 'single', rotation: 90 });
+        const cameraFraming = structuredClone(CONFIG.framing);
+        store.set('streamlight-preset-old', JSON.stringify({ vertical: { zoom: 1.4 }, framing: { portrait: { rotation: 270 } } }));
+        assert.ok(loadPreset('old', app));
+        assert.deepEqual(CONFIG.framing, cameraFraming, 'an older preset\'s vertical and framing are ignored');
 
-    CONFIG.framing.portrait.rotation = 180;
-    Object.assign(CONFIG.framing.landscape, { mode: 'single', rotation: 90 });
-    savePreset('turned', app);
-    const saved = JSON.parse(store.get('streamlight-preset-turned'));
-    assert.equal(saved.framing.portrait.rotation, 180, 'saved under framing.portrait');
-    assert.deepEqual([saved.framing.landscape.mode, saved.framing.landscape.rotation], ['single', 90], 'and the landscape framing beside it');
-    assert.equal('vertical' in saved, false);
-    CONFIG.framing.portrait.rotation = 0;
-    Object.assign(CONFIG.framing.landscape, DEFAULTS.framing.landscape);
-    assert.ok(loadPreset('turned', app));
-    assert.equal(CONFIG.framing.portrait.rotation, 180, 'saved angle loads');
-    assert.deepEqual([CONFIG.framing.landscape.mode, CONFIG.framing.landscape.rotation], ['single', 90]);
-    resetToDefaults(app, globalThis.localStorage);
-    assert.deepEqual(CONFIG.framing, DEFAULTS.framing, 'Reset recenters both views');
-    delete globalThis.localStorage;
+        savePreset('turned', app);
+        const saved = JSON.parse(store.get('streamlight-preset-turned'));
+        assert.equal('framing' in saved || 'vertical' in saved, false, 'a preset is a look, not a camera\'s framing');
+        resetToDefaults(app, globalThis.localStorage);
+        assert.deepEqual(CONFIG.framing, cameraFraming, 'Reset to Defaults keeps the camera\'s framing');
+    } finally {
+        delete globalThis.localStorage;
+        Object.assign(CONFIG.framing.landscape, DEFAULTS.framing.landscape);
+        Object.assign(CONFIG.framing.portrait, DEFAULTS.framing.portrait);
+    }
 });
 
 test('movements turn a quarter counter-clockwise: along the row is up the stack, across it is to the right', () => {

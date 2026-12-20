@@ -1,6 +1,6 @@
 // --- Encuadre section: each view's camera framing (CONFIG.framing), one view edited at a time ---
 import { CONFIG, DEFAULTS } from '../config.js';
-import { FRAMING_ROTATIONS, LANDSCAPE_MODES, framingDefs, restoreViewFraming } from '../layout-default.js';
+import { FRAMING_ROTATIONS, LANDSCAPE_MODES, framingDefs, restoreViewFraming } from '../camera-framing.js';
 import { createSlider } from './slider.js';
 import { buttonRow } from './layer-controls.js';
 import { markChoice } from './effect-controls.js';
@@ -10,10 +10,14 @@ const VIEW_LABELS = { landscape: 'Horizontal', portrait: 'Vertical' };
 const MODE_LABELS = { repeat: 'Repetida', single: 'Una imagen' };
 const PAN_AXES = { panX: 'x', panY: 'y' };
 
-/** Builds the Encuadre controls (view toggle under ?dual, landscape mode, Zoom, pans greyed by `panRoom(view)`, Rotación); returns refresh(). */
-export function createFramingControls(sectionEl, { hasPortraitView, panRoom, onChange, storage = sessionStorage }) {
+/** Builds the Encuadre controls of the camera `cameraName()` names (view toggle under ?dual, landscape mode, Zoom, pans greyed by `panRoom(view)`, Rotación); returns refresh(). */
+export function createFramingControls(sectionEl, { hasPortraitView, panRoom, cameraName, onChange, storage = sessionStorage }) {
     const views = hasPortraitView ? ['landscape', 'portrait'] : ['landscape'];
     let view = views.includes(storage.getItem(FRAMING_VIEW_KEY)) ? storage.getItem(FRAMING_VIEW_KEY) : 'landscape';
+
+    const camera = document.createElement('div');
+    camera.className = 'status-line framing-camera';
+    sectionEl.appendChild(camera);
 
     const viewButtons = views.length > 1
         ? buttonRow(sectionEl, views.map(v => VIEW_LABELS[v]), i => {
@@ -26,6 +30,8 @@ export function createFramingControls(sectionEl, { hasPortraitView, panRoom, onC
     sectionEl.appendChild(body);
 
     function refresh() {
+        const name = cameraName();
+        camera.textContent = name === null ? 'Cámara: patrón de prueba (no se guarda)' : `Cámara: ${name}`;
         markChoice(viewButtons, i => views[i] === view);
         body.replaceChildren();
         const framing = CONFIG.framing[view];
@@ -55,11 +61,18 @@ export function createFramingControls(sectionEl, { hasPortraitView, panRoom, onC
                 },
             }),
         }));
+        const hint = document.createElement('div');
+        hint.className = 'status-line framing-pan-hint';
+        body.appendChild(hint);
         showPans = () => {
             const room = panRoom(view);
+            const held = [];
             for (const { key, slider } of sliders) {
-                if (PAN_AXES[key]) slider.setDisabled(!room[PAN_AXES[key]]);
+                if (!PAN_AXES[key]) continue;
+                slider.setDisabled(!room[PAN_AXES[key]]);
+                if (!room[PAN_AXES[key]] && framing[key] !== 0) held.push(`${key === 'panX' ? 'Pan X' : 'Pan Y'} ${framing[key]}`);
             }
+            hint.textContent = held.length > 0 ? `Sin margen ahora, se aplica al haberlo: ${held.join(', ')}` : '';
         };
 
         const title = document.createElement('div');

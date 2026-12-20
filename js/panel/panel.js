@@ -1,7 +1,7 @@
 // --- Control Panel Orchestrator ---
 import { CONFIG, DEFAULTS } from '../config.js';
 import {
-    LAYOUT_DEFS, activeLayoutDefault, assignFraming, factoryDefault, loadUserLayout, saveUserLayout, clearUserLayout,
+    LAYOUT_DEFS, activeLayoutDefault, factoryLayout, loadUserLayout, saveUserLayout, clearUserLayout,
 } from '../layout-default.js';
 import { createSlider } from './slider.js';
 import { createFramingControls } from './framing-controls.js';
@@ -48,7 +48,7 @@ export class ControlPanel {
     create() {
         // Applied here and not in refresh(), which runs after a preset load
         // and must keep the preset's layout.
-        this._applyDefault(activeLayoutDefault());
+        this._applyLayout(activeLayoutDefault());
 
         this.element = document.createElement('div');
         this.element.className = 'control-panel hidden';
@@ -145,7 +145,11 @@ export class ControlPanel {
                     this._framingRefresh = createFramingControls(contentEl, {
                         hasPortraitView: this.app.hasPortraitView,
                         panRoom: view => this._panRoom(view),
-                        onChange: () => this._applyLayout({}),
+                        cameraName: () => this.app.activeCameraKey,
+                        onChange: () => {
+                            this.app.storeFraming();
+                            this._applyLayout({});
+                        },
                     });
                     break;
                 case 'effects':
@@ -202,10 +206,10 @@ export class ControlPanel {
         if (this.app.overlay) this.app.overlay.moveToTop();
     }
 
-    _applyDefault({ layout, framing }) {
-        assignFraming(CONFIG.framing, framing);
+    _applyDefault(layout) {
+        this.app.resetCameraFraming();
         this._applyLayout(layout);
-        this._framingRefresh?.();
+        this.refreshRotationLabel?.();
     }
 
     _panRoom(view) {
@@ -247,18 +251,18 @@ export class ControlPanel {
             status.textContent = loadUserLayout() ? 'Default: tuyo' : 'Default: fábrica';
         };
 
-        addButton('Reset', 'Vuelve al default activo (Layout y Encuadre): el tuyo si guardaste uno, si no el de fábrica', () => {
+        addButton('Reset', 'Vuelve al Layout del default activo (el tuyo si guardaste uno, si no el de fábrica) y el Encuadre y el giro de la cámara en escena a los de fábrica', () => {
             this._applyDefault(activeLayoutDefault());
             showLayout();
         });
-        addButton('Guardar como default', 'Guarda Gap, Margin, Radius y Spread, y el Encuadre de cada vista, como tu default', () => {
-            saveUserLayout(CONFIG.columns, CONFIG.framing);
+        addButton('Guardar como default', 'Guarda Gap, Margin, Radius y Spread como tu default; el Encuadre se guarda solo, por cámara', () => {
+            saveUserLayout(CONFIG.columns);
             showStatus();
         });
-        addButton('Fábrica', 'Valores de fábrica y borra tu default guardado', () => {
-            if (!confirm('¿Volver al Layout y Encuadre de fábrica y borrar tu default guardado?')) return;
+        addButton('Fábrica', 'Layout de fábrica, borra tu default guardado y devuelve el Encuadre y el giro de la cámara en escena a los de fábrica', () => {
+            if (!confirm('¿Volver al Layout de fábrica, borrar tu default guardado y el Encuadre y giro de esta cámara?')) return;
             clearUserLayout();
-            this._applyDefault(factoryDefault());
+            this._applyDefault(factoryLayout());
             showLayout();
             showStatus();
         });
@@ -276,7 +280,7 @@ export class ControlPanel {
 
         const rotBtn = document.createElement('button');
         rotBtn.className = 'rotate-btn';
-        rotBtn.title = 'Giro de la cámara en las dos vistas; la Rotación de cada vista se suma encima';
+        rotBtn.title = 'Giro de la cámara en escena en las dos vistas, guardado para esa cámara; la Rotación de cada vista se suma encima';
         const angleText = () => `⟳ ${(((CONFIG.columns.rotationSteps % 4) + 4) % 4) * 90}°`;
         rotBtn.textContent = angleText();
         this.refreshRotationLabel = () => {

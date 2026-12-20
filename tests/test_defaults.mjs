@@ -98,22 +98,28 @@ test('the Original color set is the default colors', () => {
     assert.deepEqual(original.colors, CONFIG.colorOrder.map(name => hexFromInt(DEFAULTS.colors[name])));
 });
 
-test('Reset to Defaults with no saved layout returns every base field to the loaded values', () => {
+test('Reset to Defaults with no saved layout returns every base field to the loaded values, keeping the camera\'s turn and Encuadre', () => {
     const rotationSteps = CONFIG.columns.rotationSteps;
     Object.assign(CONFIG.colors, { YELLOW: 0x123456 });
     Object.assign(CONFIG.columns, { gap: 3, margin: 50, spread: 0.8 });
     Object.assign(CONFIG.framing.landscape, { mode: 'single', zoom: 1.4 });
     CONFIG.framing.portrait.panX = 0.5;
+    const cameraFraming = structuredClone(CONFIG.framing);
     Object.assign(CONFIG.glow, { distance: 19, outerStrength: 6, quality: 0.1 });
     CONFIG.text.size = DEFAULTS.text.size + 10;
     const app = new StreamLightApp();
     app._setTweak('movement', 'wave', 'easing', 'step');
     app.setGolpe('movement', 2);
 
-    resetToDefaults(app, memoryStorage());
-    assert.deepEqual(baseOf(CONFIG), { ...LOADED, columns: { ...LOADED.columns, rotationSteps } });
-    assert.deepEqual(app.tweaks, { movement: {}, glow: {} });
-    assert.equal(app.golpeOf('movement'), 2, 'the golpes are not preset values, like the BPM');
+    try {
+        resetToDefaults(app, memoryStorage());
+        assert.deepEqual(baseOf(CONFIG), { ...LOADED, columns: { ...LOADED.columns, rotationSteps }, framing: cameraFraming });
+        assert.deepEqual(app.tweaks, { movement: {}, glow: {} });
+        assert.equal(app.golpeOf('movement'), 2, 'the golpes are not preset values, like the BPM');
+    } finally {
+        Object.assign(CONFIG.framing.landscape, DEFAULTS.framing.landscape);
+        Object.assign(CONFIG.framing.portrait, DEFAULTS.framing.portrait);
+    }
 });
 
 test('a preset with tweaks for removed movements and old rates loads and keeps only what the panel still sets', () => {
