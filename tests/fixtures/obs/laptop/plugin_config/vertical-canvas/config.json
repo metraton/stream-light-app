@@ -6,6 +6,8 @@
             "height": 1920,
             "backtrack": true,
             "backtrack_seconds": 120,
+            "backtrack_hotkeys": { "ReplayBuffer.Save": [{ "key": "OBS_KEY_SLASH" }] },
+            "save_backtrack_hotkey": [],
             "stream_outputs": [
                 {
                     "name": "IG",

@@ -5,13 +5,12 @@
         "audio_bitrate": 256,
         "backtrack": true,
         "backtrack_seconds": 90,
-        "backtrack_hotkeys": {
-            "ReplayBuffer.Save": [
-                {
-                    "key": "OBS_KEY_SLASH"
-                }
-            ]
-        },
+        "backtrack_hotkeys": null,
+        "save_backtrack_hotkey": [
+            {
+                "key": "OBS_KEY_SLASH"
+            }
+        ],
         "stream_advanced_settings": true,
         "file_format": "mp4",
         "filename_formatting": "Backtrack_%CCYY-%MM-%DD_%hh-%mm-%ss"

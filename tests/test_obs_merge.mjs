@@ -190,7 +190,10 @@ test('laptop layout: the Aitum canvas and its stream and record encoders come fr
     assert.equal(canvas.width, 1080);
     assert.equal(canvas.height, 1920);
     assert.equal(canvas.backtrack_seconds, 90);
-    assert.deepEqual(canvas.backtrack_hotkeys, { 'ReplayBuffer.Save': [{ key: 'OBS_KEY_SLASH' }] });
+    // Aitum 1.6.9 loads its save hotkey from save_backtrack_hotkey and writes the old output-hotkey key back as
+    // null; a binding left there too would save twice per press, so the installer clears it.
+    assert.deepEqual(canvas.save_backtrack_hotkey, [{ key: 'OBS_KEY_SLASH' }]);
+    assert.equal(canvas.backtrack_hotkeys, null);
     assert.equal(canvas.stream_advanced_settings, true);
     assert.equal(canvas.stream_encoder, 'obs_qsv11_v2');
     assert.equal(canvas.stream_encoder_settings.bitrate, 3000);
@@ -228,6 +231,8 @@ for (const [label, vertical] of Object.entries(verticals)) {
         assert.deepEqual(canvas.record_encoder_settings, nvidiaRecord);
         assert.equal(canvas.backtrack, true);
         assert.equal(canvas.backtrack_seconds, 90);
+        assert.deepEqual(canvas.save_backtrack_hotkey, [{ key: 'OBS_KEY_SLASH' }]);
+        assert.equal(canvas.backtrack_hotkeys, null);
         assert.equal(canvas.backtrack_path, 'C:\\reel');
         assert.equal(canvas.file_format, 'mp4');
         assert.equal(canvas.filename_formatting, 'Backtrack_%CCYY-%MM-%DD_%hh-%mm-%ss', 'clip_naming.py finds Backtrack_<date>_<time>');
