@@ -17,6 +17,7 @@ import { dualPortraitWidth, stageViews } from './stage-views.js';
 import { setupShortcuts } from './shortcuts.js';
 import { connectLiveBridge } from './live-bridge.js';
 import { postMicCeiling, postMicStep } from './mic-control.js';
+import { clipEventNotice, clipSaveNotice, createClipNotice, postClipSave } from './clip-control.js';
 import {
     setupWebcam, probeCamera, watchLiveness, createTestPattern, defaultRotationSteps, enumerateCameras, noCamerasMessage,
     watchCameraDevices,
@@ -98,6 +99,7 @@ export class StreamLightApp {
         this._deviceWork = new Map();
         this._stopWatchingStage = () => {};
         this.micState = null;
+        this.clipNotice = null;
     }
 
     /**
@@ -752,6 +754,25 @@ export class StreamLightApp {
     setMicState(state) {
         this.micState = state;
         this.panel?.refreshMics?.();
+    }
+
+    /** Key /: ask OBS for a clip of the Aitum backtrack and show how that went. */
+    async saveClip(key) {
+        this.showClipNotice(clipSaveNotice(await postClipSave(key)));
+    }
+
+    /** A clip event from serve.py's clip namer (saved, named, missing). */
+    onClipEvent(event) {
+        this.showClipNotice(clipEventNotice(event));
+    }
+
+    showClipNotice(notice) {
+        if (!this.clipNotice) {
+            const element = globalThis.document?.getElementById?.('clip-notice') ?? null;
+            element?.classList.toggle('off-stage', this.hasPortraitView);
+            this.clipNotice = createClipNotice(element);
+        }
+        this.clipNotice(notice);
     }
 
     /** Key 0: show the next live enabled camera in the panel's order. */

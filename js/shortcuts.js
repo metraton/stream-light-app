@@ -153,6 +153,9 @@ export function resolveShortcut(e) {
     if (key === "'" && e.code === 'Minus' && !shift && !ctrl && !alt) return (app) => app.stepMics(-1, keyLabel(e));
     if (key === '¿' && e.code === 'Equal' && !shift && !ctrl && !alt) return (app) => app.stepMics(1, keyLabel(e));
 
+    // '/' is Shift+7 on the Latin American layout and its own key on US, so the character decides.
+    if (key === '/' && !ctrl && !alt) return (app) => app.saveClip(keyLabel(e));
+
     // F11 (fullscreen) and F12 (DevTools) stay unbound on purpose.
     if (keyLower === 'p') return (app) => app.togglePanel();
 

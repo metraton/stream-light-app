@@ -55,6 +55,10 @@ export function connectLiveBridge(app) {
         app.setMicState(JSON.parse(message.data));
     });
 
+    events.addEventListener('clip', (message) => {
+        app.onClipEvent(JSON.parse(message.data));
+    });
+
     // serve.py relays keys to one page only and hands the bridge to the newest
     // one; this page must stop reconnecting or the two would keep taking it back.
     events.addEventListener('replaced', () => {

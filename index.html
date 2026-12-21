@@ -44,11 +44,26 @@
             z-index: 3000;
         }
         #camera-notice[hidden] { display: none; }
+        #clip-notice {
+            position: fixed;
+            right: 24px; top: 24px;
+            padding: 10px 18px;
+            background: rgba(0, 0, 0, 0.8);
+            color: #8c8;
+            font: 18px 'Segoe UI', sans-serif;
+            border-radius: 4px;
+            z-index: 3000;
+        }
+        #clip-notice.error { color: #ff6b6b; }
+        #clip-notice[hidden] { display: none; }
+        /* Under ?dual this strip (left of the portrait view, below the landscape one) is in neither OBS crop. */
+        #clip-notice.off-stage { right: auto; left: 24px; top: calc(56.25% + 24px); }
     </style>
 </head>
 <body>
     <div id="app"></div>
     <div id="camera-notice" hidden></div>
+    <div id="clip-notice" hidden></div>
 
     <script src="https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/pixi-filters@6.1.5/dist/pixi-filters.js"></script>

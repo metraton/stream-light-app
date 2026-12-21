@@ -4,6 +4,8 @@ import contextlib
 import io
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -252,6 +254,61 @@ class ClipNamerTest(unittest.TestCase):
         self.history = history
         self.poll('2026-12-08 02:33:30')
         self.assertIn('reel-07dic-23-30-Procombo-Percussive-Gravity.mp4', self.names())
+
+
+class ClipEventsTest(unittest.TestCase):
+    """The page's clip notices: what the namer reports as clips appear, get named, give up or never come."""
+
+    read_plays = ClipNamerTest.read_plays
+    poll = ClipNamerTest.poll
+
+    def setUp(self):
+        ClipNamerTest.setUp(self)
+        self.events = []
+        self.namer = clip_naming.ClipNamer([ClipSource(self.folder, 'Backtrack', 90)], self.read_plays,
+                                           zone=UTC_MINUS_3, on_event=self.events.append)
+
+    def test_a_saved_clip_is_reported_then_its_new_name(self):
+        self.namer.expect_clip(utc('2026-12-08 02:37:46'))
+        (self.folder / 'Backtrack_2026-12-07_23-37-45.mp4').write_bytes(b'video')
+        self.poll('2026-12-08 02:37:50')
+        self.poll('2026-12-08 02:38:50')
+        self.poll('2026-12-08 02:40:00')
+        self.assertEqual(self.events, [
+            {'state': 'saved', 'file': 'Backtrack_2026-12-07_23-37-45.mp4'},
+            {'state': 'named', 'file': 'reel-07dic-23-37-Oruam-Zior-Confuso+Remco-Beekwilder-Konsequent.mp4'},
+        ])
+
+    def test_a_clip_asked_for_and_never_written_is_reported_missing_once(self):
+        self.namer.expect_clip(utc('2026-12-08 02:30:00'))
+        self.poll('2026-12-08 02:30:29')
+        self.assertEqual(self.events, [])
+        with self.assertLogs('clips', level='WARNING') as logs:
+            self.poll('2026-12-08 02:30:30')
+        self.assertIn('none was written', logs.output[0])
+        self.poll('2026-12-08 02:31:00')
+        self.assertEqual(self.events, [{'state': 'missing', 'file': None}])
+
+    def test_a_clip_with_no_track_is_reported_unnamed(self):
+        self.history = []
+        (self.folder / 'Backtrack_2026-12-07_23-30-59.mp4').write_bytes(b'v')
+        self.poll('2026-12-08 02:31:00')
+        with self.assertLogs('clips', level='WARNING'):
+            self.poll('2026-12-08 02:36:01')
+        self.assertEqual(self.events[-1], {'state': 'unnamed', 'file': 'Backtrack_2026-12-07_23-30-59.mp4'})
+
+    def test_a_running_namer_looks_every_second_while_a_clip_is_expected_and_stops(self):
+        self.namer.expect_clip()
+        thread = threading.Thread(target=self.namer.run_forever)
+        thread.start()
+        (self.folder / 'Backtrack_2026-12-07_23-37-45.mp4').write_bytes(b'video')
+        deadline = time.monotonic() + 5
+        while not self.events and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.namer.stop()
+        thread.join(5)
+        self.assertEqual(self.events[0]['state'], 'saved')
+        self.assertFalse(thread.is_alive())
 
 
 class StartTest(unittest.TestCase):

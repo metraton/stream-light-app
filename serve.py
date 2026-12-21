@@ -6,7 +6,8 @@ needed) swallows every keystroke the page reports as bound and relays it to the
 page as a Server-Sent Event on /events. Standard library only; Windows only.
 Only one instance runs at a time: a second one finds the port taken and exits.
 With requirements.txt installed it also names new OBS clips (clip_naming.py).
-It fades the OBS microphones on the page's mic keys over obs-websocket (obs_mics.py).
+It fades the OBS microphones on the page's mic keys over obs-websocket (obs_mics.py)
+and saves a clip on the page's clip key (obs_clips.py).
 """
 
 import argparse
@@ -29,6 +30,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from clip_naming import start_clip_namer
+from obs_clips import ClipSaver
 from obs_mics import MicFader
 
 ROOT = Path(__file__).resolve().parent
@@ -42,6 +44,7 @@ CHROME_FLAGS = [
 KEEPALIVE_SECONDS = 15
 
 log = logging.getLogger('serve')
+clip_log = logging.getLogger('clips')
 
 WH_KEYBOARD_LL = 13
 HC_ACTION = 0
@@ -371,11 +374,12 @@ class KeyboardHook(threading.Thread):
 
 
 class Handler(SimpleHTTPRequestHandler):
-    """Serves the app's files plus the bridge endpoints /events and /bound, and the mic endpoints /mic and /mic/ceiling."""
+    """Serves the app's files, the bridge endpoints /events and /bound, the mic endpoints and the clip endpoint /clip."""
 
-    def __init__(self, *args, bridge, mics=None, **kwargs):
+    def __init__(self, *args, bridge, mics=None, clips=None, **kwargs):
         self.bridge = bridge
         self.mics = mics
+        self.clips = clips
         super().__init__(*args, **kwargs)
 
     def end_headers(self):
@@ -392,7 +396,8 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        routes = {'/bound': self._post_bound, '/mic': self._post_mic_step, '/mic/ceiling': self._post_mic_ceiling}
+        routes = {'/bound': self._post_bound, '/mic': self._post_mic_step, '/mic/ceiling': self._post_mic_ceiling,
+                  '/clip': self._post_clip}
         route = routes.get(self.path)
         if route is None:
             self.send_error(404)
@@ -407,12 +412,21 @@ class Handler(SimpleHTTPRequestHandler):
             payload = json.loads(body)
         except ValueError:
             payload = None
-        status = route(payload)
+        status, body = route(payload), None
+        if isinstance(status, tuple):
+            status, body = status
         if status >= 400:
             self.send_error(status)
             return
         self.send_response(status)
+        if body is None:
+            self.end_headers()
+            return
+        data = json.dumps(body).encode()
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
         self.end_headers()
+        self.wfile.write(data)
 
     def _post_bound(self, keystroke_ids):
         if not isinstance(keystroke_ids, list) or not all(isinstance(i, str) for i in keystroke_ids):
@@ -439,6 +453,18 @@ class Handler(SimpleHTTPRequestHandler):
         if self.mics is None or not self.mics.set_ceiling(payload['input'], payload['db']):
             return 409
         return 204
+
+    def _post_clip(self, payload):
+        """Asks OBS for a clip and answers obs_clips.ClipSaver's result as JSON."""
+        if not isinstance(payload, dict):
+            return 400
+        key = payload.get('key')
+        key = key[:80] if isinstance(key, str) else '?'
+        if self.clips is None:
+            return 409
+        result = self.clips.save()
+        clip_log.info('clip key [%s]: %s%s', key, result['status'], ', Replay Buffer saved too' if result['replay'] else '')
+        return 200, result
 
     def _stream_events(self):
         self.send_response(200)
@@ -482,9 +508,9 @@ class ExclusiveHTTPServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-def make_server(bridge, port, mics=None):
-    """Builds the loopback-only HTTP server for the app files, the bridge and the mic fader; raises OSError if the port is taken."""
-    handler = partial(Handler, bridge=bridge, mics=mics, directory=str(ROOT))
+def make_server(bridge, port, mics=None, clips=None):
+    """Builds the loopback-only HTTP server for the app files, the bridge, the mic fader and the clip saver; raises OSError if the port is taken."""
+    handler = partial(Handler, bridge=bridge, mics=mics, clips=clips, directory=str(ROOT))
     return ExclusiveHTTPServer((HOST, port), handler)
 
 
@@ -521,10 +547,11 @@ def main():
     url = f'http://localhost:{args.port}'
     bridge = Bridge(lambda: keystroke_candidates(foreground_layout()))
     mics = MicFader(bridge.set_mics)
+    clips = ClipSaver()
     # The port is the single-instance lock, so it is taken before anything with
     # a side effect: a second instance must exit without a hook or a window.
     try:
-        server = make_server(bridge, args.port, mics)
+        server = make_server(bridge, args.port, mics, clips)
     except OSError as error:
         if error.errno != errno.EADDRINUSE:
             raise
@@ -535,7 +562,9 @@ def main():
     state = 'ON' if bridge.live else 'OFF'
     print(f'Serving {ROOT} at {url} (bound to {HOST}). Caps Lock toggles live mode (now {state}); Ctrl+C stops.',
           flush=True)
-    start_clip_namer()
+    namer = start_clip_namer(on_event=partial(bridge.publish, 'clip'))
+    if namer is not None:
+        clips.on_saving = namer.expect_clip
     mics.start()
     if args.chrome:
         launch_chrome(url)

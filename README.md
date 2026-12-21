@@ -32,7 +32,7 @@ page connects to /events
 - Windows 10 (1607 or later) or 11, with Windows Python 3.8+ on `PATH` (not WSL Python: the hook is a Windows API). No packages to install: the hook uses `ctypes` from the standard library.
 - Only for naming OBS clips after the track playing (see "Clip names" below): Python 3.11+ and `pyrekordbox` with its SQLCipher reader, installed once with `python -m pip install -r <repo>\requirements.txt`. Without them `serve.py` prints `Clip naming off: pyrekordbox is not installed (...)` and everything else works.
 - No admin rights. One Windows limit applies: a low-level hook does not receive keys typed into a window running as administrator. If OBS runs elevated, keys typed while OBS is focused are not intercepted; run OBS unelevated or keep another window focused.
-- OBS Studio 33 (in use: 33.0.3) with the Aitum Vertical plugin 1.6.9 or later installed; Aitum 1.6.6 and older lose the backtrack save hotkey on OBS 33. The Browser Source needs OBS launched with `--enable-media-stream`, as in "Start streaming".
+- OBS Studio 33 (in use: 33.0.3) with the Aitum Vertical plugin 1.6.9 or later installed. Aitum 1.6.9 keeps its "Save Backtrack" hotkey in `save_backtrack_hotkey`, and on this PC it wrote the older `backtrack_hotkeys` binding back as null, so an install made before the installer wrote the new key has no save hotkey: run the installer again with OBS closed. The `/` key ("Saving a clip" below) does not depend on that hotkey. The Browser Source needs OBS launched with `--enable-media-stream`, as in "Start streaming".
 - Google Chrome, only for the `--chrome` option (the Chrome window route).
 - Node.js 22 or later, only to run the tests; `tests/test_obs_merge.mjs` also needs Windows PowerShell (it finds it through WSL interop too).
 
@@ -95,6 +95,7 @@ Every row of the key grid has six keys and starts with None:
 | `8` / `Shift+8` | Efectos | turn the last chosen effect (any of the Efectos list) off or back on, with its params; nothing until one was chosen / turn on the next effect in list order (after VHS / CRT comes ASCII; from nothing, ASCII) with its defaults |
 | `9` | Text | fade the text overlay in or out (250 ms); Shift+9 stays unbound |
 | `'` / `¿` | Micrófonos | fade every OBS microphone down / up one step of ten between mute and Máximo (the two keys right of `0` on the Latin American layout; see "OBS microphones" below); Shift (`?`, `¡`) stays unbound |
+| `/` | Clip | save the last 90 s of the Aitum backtrack (and the main Replay Buffer while it runs) and show how it went; `Shift+7` on the Latin American layout, its own key on US (see "Saving a clip" below) |
 
 Tempo follows the song: set the BPM to the track's (60 to 200 in whole beats, with `+` / `´` or the panel's BPM slider and number box), then press a color on a kick. A color press, live or as part of a cue commit that changes the colors, is the downbeat: the beat clock restarts so that press is beat 0 at the current BPM, and pattern, movement and glow all start their first step on it. Every layer counts its steps from that downbeat, so they stay aligned: a pattern, movement, glow or golpe change takes effect at once but its next step still lands on the beat grid, and only the next color press moves the downbeat.
 
@@ -160,6 +161,27 @@ The base (`|`, `js/base-color.js`) is what a column the pattern leaves unlit sho
 Pattern variants (`js/color-sequencer.js` `PATTERN_VARIANTS`): Carousel reversed runs the same frames backwards. Chase, Mirror, Fill and Sparkle negative swap lit and unlit columns: each selected color in turn fills the row and the columns the normal pattern lights for that color alone become gaps, so Chase is a full row with a travelling gap and Fill empties the row column by column. None has no variant, so Shift+Q is Q. A plain key always picks the normal pattern; pressing Shift again keeps the variant; moods play the normal pattern.
 
 The tuned values in code are the app's base, and presets sit on top of it. The base state and the six moods (Calm, Groove, Build, Tension, Peak, Mystic: colors, pattern, movement, glow and the three golpes, plus easings where set; the base state also holds the 120 BPM the page starts at) are defined once, in `js/mood-map.js`; layout, colors, glow look, filters, effects and text look in `CONFIG` in `js/config.js`; each effect's easing, and the `stepsPerGolpe` of the few that play more than one step per golpe, in `js/effects.js` and `js/glow-sequences.js`. `DEFAULTS` is a copy of `CONFIG` taken at load, so startup, Reset to Defaults and the Original color set all give the same values; the exceptions are the layout, where a default saved with "Guardar como default" in the Layout section (Gap, Margin, Radius and Spread; an older default's zoom or framing is dropped) wins until it is cleared, and each camera's Encuadre and turn, which the camera keeps. A preset's tweaks for an effect that no longer exists (the removed congelado and desfase) are dropped on load, and so are the per-effect and per-pattern rates presets saved before the golpes. `tests/test_defaults.mjs` pins these values.
+
+### Saving a clip
+
+`/` saves a clip from any window while live, or from the page. `serve.py` asks OBS over obs-websocket, with the password it reads like the mic keys, on a connection opened for that one save, so a link OBS dropped since the last clip (OBS restarted, the network blinked) never leaves the key dead.
+
+```
+/ pressed (Shift+7 on the Latin American layout) -> resolveShortcut -> POST /clip {"key": ...} -> serve.py
+  -> CallVendorRequest aitum-vertical-canvas "status": backtrack running?
+       no  -> "backtrack-off", nothing saved (Aitum's save answers success even with the backtrack off)
+       yes -> CallVendorRequest aitum-vertical-canvas "save_backtrack" -> "saving"
+  -> GetReplayBufferStatus: running -> SaveReplayBuffer too
+  -> the page shows the answer: Guardando clip… / Backtrack apagado / OBS no conectado / ...
+the clip namer looks every second for 30 s after a "saving":
+  Backtrack_<date>_<time>.mp4 appears -> "Clip guardado: <file>"; renamed later -> "Clip nombrado: <reel name>"
+  nothing within 30 s -> "OBS no escribió el clip"
+```
+
+- The notice shows for 6 s at the top right of the page; under `?dual` it sits in the strip below the landscape view and left of the portrait one, which neither OBS crop captures, so it never shows on stream. Without `?dual` the page is captured whole, notice included. In OBS itself, the Aitum Vertical dock shows its own saving status.
+- A second `/` while a save is still talking to OBS answers "Ya se está guardando un clip" instead of asking for a second clip.
+- `serve.py` prints one `clip key [...]: <status>` line per press. Without `pyrekordbox` the clip is still saved, but nothing reports the file.
+- The OBS hotkey the installer binds (`OBS_KEY_SLASH`, the `}` key on the Latin American layout) saves the backtrack without `serve.py`. On a US layout `/` is that same key, so a press outside live mode can reach both the page and OBS and ask for two saves; in live mode the hook swallows `/` (whether OBS's own hotkey still sees a swallowed key is not tested).
 
 ### Clip names
 
@@ -230,7 +252,7 @@ The panel names a color by its hex, never by its slot: `slotWords` in `js/color-
 
 The panel's Colores section (`js/panel/color-controls.js`) puts the color sets first, as a two-column grid of cards with each set's five colors and its name (the active one outlined in the accent). Under them, "Colores del set" shows the five slot colors as one row of tiles laid out like keys `1`-`5`, each with its key, word and hex; clicking a tile opens the color picker for that slot. Last come the fields to save the current colors as a set and to copy or load a share code. Each key carries the same energy in every built-in set, which is what lets the moods pick keys by position; the energies and the rule for placing a set's colors are in [docs/energias.md](docs/energias.md).
 
-Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimiento section, camera rotation, liveness and fallback, OBS installer and secrets) and `python -m unittest discover -s tests -v` (the file server, the bridge and the Caps Lock logic, without installing the hook; clip windows, track spans, names, collisions and the clip namer with a fake history, without rekordbox; the mic fader against a mock obs-websocket, without OBS).
+Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimiento section, camera rotation, liveness and fallback, OBS installer and secrets) and `python -m unittest discover -s tests -v` (the file server, the bridge and the Caps Lock logic, without installing the hook; clip windows, track spans, names, collisions and the clip namer with a fake history, without rekordbox; the mic fader and the clip saver against a mock obs-websocket, without OBS).
 
 ### Set up OBS on a new machine
 
@@ -274,7 +296,7 @@ The Browser Source is the `?dual` page (`http://localhost:8080/?dual`, 3000x1920
 - The dock layout in `obs/profile/stream-light/basic.ini` `[YouTube - RTMP] DockState` (YouTube chat and Live Control Panel on the left, Stream Health below them) is applied when the repo layout changed since the last install (`[StreamLight] DockStateHash` in the profile), so a layout you arrange in OBS survives a reinstall.
 - The scene collection `stream-light-scenes` (`obs/scenes/stream-light-scenes.json`): repo sources are updated by uuid or name; sources, scene items, hotkeys and transitions you added are kept.
 - The Stream Health dock and `RecordWhenStreaming=true` in `user.ini`, and `BrowserHWAccel=false` in `global.ini`: with Browser Source hardware acceleration on (OBS 32.2.2) the stage rendered shifted on the Intel laptop and garbled on the NVIDIA PC.
-- Aitum Vertical (`plugin_config\vertical-canvas\config.json`): canvas 1080x1920, backtrack 90 s to `-ReelDir` (default `%USERPROFILE%\Videos\reel-raw`) as `Backtrack_<date>_<time>.mp4`, the variant's canvas-level stream encoder, and its own record encoder (`record_advanced_settings`). The vertical recording folder (`record_path`) is yours and is kept. The Instagram output is the one whose server is Instagram's, else the only output; it is never edited, and one named `Instagram` is added only when none exists.
+- Aitum Vertical (`plugin_config\vertical-canvas\config.json`): canvas 1080x1920, the backtrack save hotkey, backtrack 90 s to `-ReelDir` (default `%USERPROFILE%\Videos\reel-raw`) as `Backtrack_<date>_<time>.mp4`, the variant's canvas-level stream encoder, and its own record encoder (`record_advanced_settings`). The vertical recording folder (`record_path`) is yours and is kept. The Instagram output is the one whose server is Instagram's, else the only output; it is never edited, and one named `Instagram` is added only when none exists.
 
 `tests/test_obs_merge.mjs` runs the installer twice on a copy of a laptop-shaped settings folder with fake secrets and checks that keys, sign-ins and the active profile and collection survive with no duplicates, that an existing install and a new one both end with the `?dual` browser and its two crops and the vertical encoders, and that a second run changes nothing in the collection or the Aitum config.
 
@@ -282,7 +304,7 @@ The Browser Source is the `?dual` page (`http://localhost:8080/?dual`, 3000x1920
 
 The set's audio is "Application Audio Capture (BETA)" on rekordbox, matched by executable (`"priority": 2`, "Match title, otherwise find window of same executable"), so it survives rekordbox updates that change the window title or class. It is on track 1 only, at volume 0.86 (about -1.3 dB); Mic/Aux stays in the collection, muted and at 0. The installer rewrites the rekordbox source from the repo, so a fader change made in OBS returns to 0.86 on the next install; Mic/Aux is only created, never rewritten.
 
-The Aitum Vertical canvas is 1080x1920 so reels are recorded at full 1080p, and its "Vertical Scene" shows the same Browser source as the main scene (a reference, not a second browser), cropped to the `?dual` page's portrait view at scale 1 so it fills the canvas exactly. The backtrack keeps the last 90 s; its save hotkey is stored as `OBS_KEY_SLASH`, the `/` key on a US layout and `}` on a Latin American one.
+The Aitum Vertical canvas is 1080x1920 so reels are recorded at full 1080p, and its "Vertical Scene" shows the same Browser source as the main scene (a reference, not a second browser), cropped to the `?dual` page's portrait view at scale 1 so it fills the canvas exactly. The backtrack keeps the last 90 s; its save hotkey is stored in `save_backtrack_hotkey` as `OBS_KEY_SLASH`, the `/` key on a US layout and `}` on a Latin American one. The older output hotkey `backtrack_hotkeys` is written as null: Aitum 1.6.9 was seen clearing a binding there after a session, and a binding in both keys would save twice per press.
 
 The vertical outputs use two encoders:
 
@@ -302,11 +324,12 @@ No secret lives in the repo: `obs/profile/stream-light/service.example.json` has
 ## Structure
 
 ```
-index.html          page shell and the no-camera notice
+index.html          page shell, the no-camera notice and the clip notice
 panel.css           control panel styles: spacing, type, color and size tokens, then the button, slider and field components
-serve.py            file server + keyboard hook (Caps Lock live mode) + /events and /bound bridge + /mic endpoints, one process
-clip_naming.py      the clip namer serve.py starts: clip folders, play-history read, track spans, which two tracks, names
+serve.py            file server + keyboard hook (Caps Lock live mode) + /events and /bound bridge + /mic and /clip endpoints, one process
+clip_naming.py      the clip namer serve.py starts: clip folders, play-history read, track spans, which two tracks, names, clip events for the page
 obs_mics.py         the mic fader serve.py starts: obs-websocket client, which inputs are mics, fade steps, Máximo, mute at the bottom
+obs_clips.py        the clip saver behind /clip: Aitum backtrack status and save, the main Replay Buffer, one connection per save
 requirements.txt    pyrekordbox, needed only for clip naming
 js/main.js          entry point: one page at a time (Web Lock), then starts the app with no click
 js/camera-rotation.js camera rotation rules for key 0 and the Cámaras section: order, on/off, liveness, startup preference, unplugged cameras, saved order
@@ -316,6 +339,7 @@ js/app.js           StreamLightApp: wires engines, panel, shortcuts and the live
 js/shortcuts.js     resolveShortcut, the single key map, and the keydown listener
 js/live-bridge.js   page side of live mode: reports bound keys, runs relayed keys, sets the window title, receives the mic state
 js/mic-control.js   page side of the mic keys: posts steps and Máximo to serve.py, status and level texts
+js/clip-control.js  page side of the clip key: posts /clip, the notice texts for each answer and clip event, the notice timer
 js/panel/mic-controls.js the Micrófonos section: link status, one row per mic with meter, level and editable Máximo
 js/glow-map.js      glow quick keys shared by shortcuts and the panel
 js/mood-map.js      the base state and the moods, shared by the app, shortcuts and the panel
@@ -331,7 +355,9 @@ js/*.js             rendering engines: columns, effects, glow, color sequencer, 
 tests/test_serve.py    tests for the file server, the bridge and the Caps Lock live-mode logic
 tests/test_obs_mics.py tests for the fade steps and timing, Máximo capture, mute at the bottom, reversal, the hook's ' and ¿ on the Latin American layout (skipped without it), and a mock obs-websocket: login, only mic inputs faded, password never logged or served
 tests/test_mic_keys.mjs tests for the ' and ¿ keys, + and ´ still BPM, the /mic posts and the Micrófonos section
-tests/test_clip_naming.py tests for clip windows, track spans, the reel name, collisions and the namer on a fake history
+tests/test_clip_naming.py tests for clip windows, track spans, the reel name, collisions, the namer on a fake history and its clip events
+tests/test_obs_clips.py tests for the clip saver and /clip: the Aitum vendor requests, every failure status, busy, reconnect after a lost link, a mock obs-websocket
+tests/test_clip_key.mjs tests for the / key on both layouts, the /clip post and the clip notices
 tests/test_patterns.mjs tests for the color patterns, the key grid and JS syntax
 tests/test_tempo.mjs tests for the downbeat on a color press, the shared beat grid, mood BPM and the BPM keys and bounds
 tests/test_golpe.mjs tests for the per-layer golpes: each layer at its own, moods and Escape, what one golpe plays per effect, old rates ignored, the panel rows

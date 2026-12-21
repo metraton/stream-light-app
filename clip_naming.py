@@ -15,6 +15,8 @@ VIDEOS = Path.home() / 'Videos'
 REKORDBOX_DB = Path(os.environ.get('APPDATA', '')) / 'Pioneer' / 'rekordbox' / 'master.db'
 PLAY_LAG_SECONDS = 60
 RETRY_SECONDS = 15
+EXPECT_POLL_SECONDS = 1
+EXPECT_SECONDS = 30
 GIVE_UP_SECONDS = 300
 LOOKBACK = timedelta(hours=1)
 
@@ -197,19 +199,39 @@ class PendingClip:
 
 
 class ClipNamer:
-    """Renames each clip saved after it starts, once its size holds still and rekordbox has logged its window."""
+    """Renames each clip saved after it starts, once its size holds still and rekordbox has logged its window.
 
-    def __init__(self, sources, read_plays, lag=PLAY_LAG_SECONDS, give_up=GIVE_UP_SECONDS, zone=None):
+    on_event receives {'state': 'saved' | 'named' | 'unnamed' | 'missing', 'file': name} as clips come and go.
+    """
+
+    def __init__(self, sources, read_plays, lag=PLAY_LAG_SECONDS, give_up=GIVE_UP_SECONDS, zone=None, on_event=None):
         self._sources = sources
         self._read_plays = read_plays
         self._lag = timedelta(seconds=lag)
         self._give_up = timedelta(seconds=give_up)
         self._zone = zone
+        self._on_event = on_event or (lambda event: None)
         self._seen = {path for path, _, _ in self._clips()}
         self._pending = {}
+        self._expect_until = None
+        self._wake = threading.Event()
+        self._stop = threading.Event()
 
-    def run_forever(self, stop):
-        while not stop.wait(RETRY_SECONDS):
+    def expect_clip(self, now=None):
+        """OBS was just asked for a clip: look every second for EXPECT_SECONDS, then report 'missing' if none came."""
+        self._expect_until = (now or datetime.now(timezone.utc)) + timedelta(seconds=EXPECT_SECONDS)
+        self._wake.set()
+
+    def stop(self):
+        self._stop.set()
+        self._wake.set()
+
+    def run_forever(self):
+        while not self._stop.is_set():
+            self._wake.wait(EXPECT_POLL_SECONDS if self._expect_until else RETRY_SECONDS)
+            self._wake.clear()
+            if self._stop.is_set():
+                return
             try:
                 self.poll(datetime.now(timezone.utc))
             except Exception:
@@ -221,7 +243,13 @@ class ClipNamer:
             if path not in self._seen:
                 self._seen.add(path)
                 self._pending[path] = PendingClip(source, saved_at, first_seen=now)
+                self._expect_until = None
                 log.info('new clip %s; naming it once rekordbox has logged its tracks', path.name)
+                self._on_event({'state': 'saved', 'file': path.name})
+        if self._expect_until is not None and now >= self._expect_until:
+            self._expect_until = None
+            log.warning('OBS was asked for a clip %d s ago and none was written', EXPECT_SECONDS)
+            self._on_event({'state': 'missing', 'file': None})
         for path, clip in list(self._pending.items()):
             if self._try(path, clip, now):
                 del self._pending[path]
@@ -261,6 +289,7 @@ class ClipNamer:
             return self._rename(path, clip, named_plays(heard, plays)) or gave_up
         if gave_up:
             log.warning('no rekordbox track found for %s; name left unchanged', path.name)
+            self._on_event({'state': 'unnamed', 'file': path.name})
         return gave_up
 
     def _rename(self, path, clip, plays):
@@ -272,18 +301,18 @@ class ClipNamer:
             log.info('%s still in use (%s); retrying', path.name, error)
             return False
         log.info('%s -> %s', path.name, target.name)
+        self._on_event({'state': 'named', 'file': target.name})
         return True
 
 
-def start_clip_namer(sources=CLIP_SOURCES, db_path=REKORDBOX_DB):
-    """Starts naming clips on a daemon thread and returns its stop Event; without pyrekordbox prints one line, None."""
+def start_clip_namer(sources=CLIP_SOURCES, db_path=REKORDBOX_DB, on_event=None):
+    """Starts naming clips on a daemon thread and returns the ClipNamer; without pyrekordbox prints one line, None."""
     try:
         read_plays = rekordbox_reader(db_path)
     except ImportError as error:
         print(f'Clip naming off: {error.name or error} is not installed '
               f'(python -m pip install -r requirements.txt).', file=sys.stderr, flush=True)
         return None
-    namer = ClipNamer(sources, read_plays)
-    stop = threading.Event()
-    threading.Thread(target=namer.run_forever, args=(stop,), name='clip-namer', daemon=True).start()
-    return stop
+    namer = ClipNamer(sources, read_plays, on_event=on_event)
+    threading.Thread(target=namer.run_forever, name='clip-namer', daemon=True).start()
+    return namer
