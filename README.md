@@ -358,6 +358,7 @@ tests/test_mic_keys.mjs tests for the ' and ¿ keys, + and ´ still BPM, the /mi
 tests/test_clip_naming.py tests for clip windows, track spans, the reel name, collisions, the namer on a fake history and its clip events
 tests/test_obs_clips.py tests for the clip saver and /clip: the Aitum vendor requests, every failure status, busy, reconnect after a lost link, a mock obs-websocket
 tests/test_clip_key.mjs tests for the / key on both layouts, the /clip post and the clip notices
+tests/visual/clip-notice.mjs headless Chrome check of the clip notice on `?dual` (outside both OBS crops) and the plain page, against a stand-in /clip, run by hand: `node tests/visual/clip-notice.mjs <folder>`
 tests/test_patterns.mjs tests for the color patterns, the key grid and JS syntax
 tests/test_tempo.mjs tests for the downbeat on a color press, the shared beat grid, mood BPM and the BPM keys and bounds
 tests/test_golpe.mjs tests for the per-layer golpes: each layer at its own, moods and Escape, what one golpe plays per effect, old rates ignored, the panel rows
