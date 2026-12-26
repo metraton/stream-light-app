@@ -1,5 +1,5 @@
 // The clip notice in headless Chrome against a stand-in /clip, on ?dual (outside both OBS crops) and the plain page.
-// Run: node tests/visual/clip-notice.mjs <output-dir>. Needs Chrome and internet (pixi loads from a CDN).
+// Run: node tests/visual/clip-notice.mjs <output-dir>. Needs Chrome.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';

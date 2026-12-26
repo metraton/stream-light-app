@@ -32,35 +32,36 @@ page connects to /events
 - Windows 10 (1607 or later) or 11, with Windows Python 3.8+ on `PATH` (not WSL Python: the hook is a Windows API). No packages to install: the hook uses `ctypes` from the standard library.
 - Only for naming OBS clips after the track playing (see "Clip names" below): Python 3.11+ and `pyrekordbox` with its SQLCipher reader, installed once with `python -m pip install -r <repo>\requirements.txt`. Without them `serve.py` prints `Clip naming off: pyrekordbox is not installed (...)` and everything else works.
 - No admin rights. One Windows limit applies: a low-level hook does not receive keys typed into a window running as administrator. If OBS runs elevated, keys typed while OBS is focused are not intercepted; run OBS unelevated or keep another window focused.
-- OBS Studio 33 (in use: 33.0.3) with the Aitum Vertical plugin 1.6.9 or later installed. Aitum 1.6.9 keeps its "Save Backtrack" hotkey in `save_backtrack_hotkey`, and on this PC it wrote the older `backtrack_hotkeys` binding back as null, so an install made before the installer wrote the new key has no save hotkey: run the installer again with OBS closed. The `/` key ("Saving a clip" below) does not depend on that hotkey. The Browser Source needs OBS launched with `--enable-media-stream`, as in "Start streaming".
+- OBS Studio 33 (in use: 33.0.3) with the Aitum Vertical plugin 1.6.9 or later installed. Aitum 1.6.9 keeps its "Save Backtrack" hotkey in `save_backtrack_hotkey`, and on this PC it wrote the older `backtrack_hotkeys` binding back as null, so an install made before the installer wrote the new key has no save hotkey: run the installer again with OBS closed. The `/` key ("Saving a clip" below) does not depend on that hotkey. The Browser Source needs OBS launched with `--enable-media-stream`, as the shortcut in "Start" does.
+- Internet only to stream (YouTube, Instagram and their docks in OBS). The camera, effects, text, clips and recording work without it: PixiJS and the Fredoka font are files in `vendor/`, and `tests/test_offline.mjs` fails when a page loads anything from another host.
 - Google Chrome, only for the `--chrome` option (the Chrome window route).
 - Node.js 22 or later, only to run the tests; `tests/test_obs_merge.mjs` also needs Windows PowerShell (it finds it through WSL interop too).
 
-## Start streaming
+## Start
 
-Each session, once OBS is set up on the machine ("Set up OBS on a new machine" below), run these from PowerShell in this order. The OBS paths are the default install.
+Two desktop shortcuts, one per situation. Create them once per PC, and again if the repo folder moves:
 
-1. Start the server with Windows Python:
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File <repo>\start-stream-light.ps1 -CreateShortcuts
+```
 
-   ```
-   python <repo>\serve.py
-   ```
+| Shortcut | What it opens |
+|----------|---------------|
+| `OBS con Stream Light` | Stream Light when it is not running yet, then OBS once the app answers |
+| `Stream Light (solo la app)` | Stream Light when it is not running yet, then the page in the default browser; never OBS |
 
-2. Launch OBS with `--enable-media-stream`; without it the camera request in the Browser Source fails with "Permission denied":
+Both run `start-stream-light.ps1`, the second with `-AppOnly`. The app runs in a minimized Python window; close that window to stop it. The stock `OBS Studio` shortcut is left as it was, and it opens OBS without the app or the camera.
 
-   ```
-   Start-Process "C:\Program Files\obs-studio\bin\64bit\obs64.exe" -ArgumentList "--enable-media-stream" -WorkingDirectory "C:\Program Files\obs-studio\bin\64bit"
-   ```
+- Neither shortcut starts a second copy of the app or of OBS, or starts a stream, a recording or the Replay Buffer.
+- One page at a time should hold the camera. The OBS shortcut asks you to close the page when a browser has it open; the app shortcut does not open the page while OBS shows it, since the newest page takes the live keys.
+- A dialog says what failed: Python or OBS missing, port 8080 taken by another program (named in the message), the app closing at startup, or OBS already open without camera access.
 
-   A bare quoted path followed by `--enable-media-stream` is a PowerShell parse error, so use `Start-Process`.
+By hand, from PowerShell, it is these two commands in this order. Without `--enable-media-stream` the camera request in the Browser Source fails with "Permission denied":
 
-3. Or, instead of step 2, a shortcut with Target:
-
-   ```
-   "C:\Program Files\obs-studio\bin\64bit\obs64.exe" --enable-media-stream
-   ```
-
-   and Start in `C:\Program Files\obs-studio\bin\64bit`.
+```
+python <repo>\serve.py
+Start-Process "C:\Program Files\obs-studio\bin\64bit\obs64.exe" -ArgumentList "--enable-media-stream" -WorkingDirectory "C:\Program Files\obs-studio\bin\64bit"
+```
 
 `serve.py` serves its own folder whatever the current directory is.
 
@@ -257,7 +258,7 @@ Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimi
 ### Set up OBS on a new machine
 
 1. Install OBS 33 and the Aitum Vertical plugin (1.6.9 or later, which installs to `C:\ProgramData\obs-studio\plugins\vertical-canvas`), start OBS once, then close it.
-2. Clone the repo in the Windows filesystem: `git clone https://github.com/metraton/stream-light-app.git`.
+2. Clone the repo in the Windows filesystem: `git clone https://github.com/metraton/stream-light-app.git`. A plain copy of the folder works too: nothing at runtime needs Git, Node or a GitHub login.
 3. With OBS closed, from PowerShell:
 
    ```
@@ -270,7 +271,7 @@ Tests: `node --test tests/*.mjs` (patterns, key grid, syntax, panel math, Movimi
 6. Turn Desktop Audio off (Settings > Audio > Desktop Audio: Disabled) if OBS created it: the set is captured from rekordbox, and Desktop Audio would add it a second time.
 7. Enable the WebSocket server with a password (Tools > WebSocket Server Settings) and enter it in the Stream Health dock's Connection settings (see `monitor/README.md`). The mic keys need the server on but read the password themselves ("OBS microphones" above).
 
-Then, each session, launch as in "Start streaming" above.
+Then create the desktop shortcuts and launch from them, as in "Start" above.
 
 The Browser Source is the `?dual` page (`http://localhost:8080/?dual`, 3000x1920), one browser shared by both canvases: the main "Scene" crops it to the landscape view (crop right 1080, bottom 840, leaving 1920x1080 at 0,0) and the Aitum "Vertical Scene" to the portrait view (crop left 1920, no rotation, scale 1, at 0,0, leaving 1080x1920). It keeps "Shutdown source when not visible" unchecked, so the page never stops. `serve.py` sends `Cache-Control: no-cache` on every file, so after a `git pull` refreshing the source loads the new files. A camera can be held by one consumer at a time, so the Chrome window (`--chrome`) and the Browser Source cannot run together.
 
@@ -326,6 +327,8 @@ No secret lives in the repo: `obs/profile/stream-light/service.example.json` has
 ```
 index.html          page shell, the no-camera notice and the clip notice
 panel.css           control panel styles: spacing, type, color and size tokens, then the button, slider and field components
+start-stream-light.ps1 what the two desktop shortcuts run, and the script that creates them; UTF-8 with BOM, or Windows PowerShell garbles its accents
+vendor/             PixiJS 8.24.0, pixi-filters 6.1.5 and Fredoka 600 with their licenses, so the page needs no internet; the version is in each library's file name
 serve.py            file server + keyboard hook (Caps Lock live mode) + /events and /bound bridge + /mic and /clip endpoints, one process
 clip_naming.py      the clip namer serve.py starts: clip folders, play-history read, track spans, which two tracks, names, clip events for the page
 obs_mics.py         the mic fader serve.py starts: obs-websocket client, which inputs are mics, fade steps, Máximo, mute at the bottom
@@ -378,6 +381,9 @@ tests/test_camera_fallback.mjs tests that virtual cameras join disabled, that on
 tests/visual/camera-liveness.mjs headless Chrome check of liveness with the fake camera and a simulated Iriun card (own server, screenshots in the folder given): `node tests/visual/camera-liveness.mjs <folder>`
 tests/helpers/frames.mjs synthetic 128x72 camera samples for the liveness tests
 tests/test_movement_panel.mjs tests for the Movimiento section: its keys, intensity with nothing playing, the tweak dot, Reset, presets retuning the movement on stage
+tests/test_offline.mjs fails if a page, a stylesheet or a module loads anything that is not a file of the repo
+tests/visual/offline.mjs headless Chrome check with every other host blocked: `?dual`, the plain page and the dock load, render and request nothing remote, run by hand: `node tests/visual/offline.mjs <folder>`
+tests/visual/launcher.mjs the shortcuts' script against the real serve.py and a stand-in OBS: nothing running, app or OBS already open, port taken, two double clicks, run by hand with both closed: `node tests/visual/launcher.mjs`
 tests/test_obs_secrets.mjs fails if a file under obs/ carries a stream key, server or YouTube token, or turns the Replay Buffer off
 tests/test_obs_merge.mjs runs the merge rules and the real installer on tests/fixtures/obs/ (fake secrets) and checks what it keeps and updates
 ```

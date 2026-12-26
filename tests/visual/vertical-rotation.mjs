@@ -1,4 +1,4 @@
-// ?dual screenshots of both views' Rotación and modes, asserting neither view's turn moves the other. Needs Chrome and internet (pixi loads from a CDN).
+// ?dual screenshots of both views' Rotación and modes, asserting neither view's turn moves the other. Needs Chrome.
 // Run: node tests/visual/vertical-rotation.mjs <output-dir>
 import http from 'node:http';
 import fs from 'node:fs';

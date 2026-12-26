@@ -1,5 +1,5 @@
 // Per-camera Encuadre in headless Chrome with two fake cameras on ?dual: each keeps its own Rotación and mode across key 0 and a reload.
-// Run: node tests/visual/camera-framing.mjs <output-dir>. Needs Chrome and internet (pixi loads from a CDN).
+// Run: node tests/visual/camera-framing.mjs <output-dir>. Needs Chrome.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';

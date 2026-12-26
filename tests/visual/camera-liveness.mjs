@@ -1,5 +1,4 @@
-// Liveness in headless Chrome: its fake camera beside a canvas "Iriun Webcam" showing the still card. Needs internet (pixi CDN).
-// Run: node tests/visual/camera-liveness.mjs <output-dir>
+// Liveness in headless Chrome: its fake camera beside a canvas "Iriun Webcam" showing the still card.// Run: node tests/visual/camera-liveness.mjs <output-dir>
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
