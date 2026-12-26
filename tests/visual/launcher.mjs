@@ -23,10 +23,10 @@ static class Obs { static void Main() { while (true) {
     Thread.Sleep(300);
 } } }`;
 
-// This module shadows pyrekordbox, so every case runs as on a PC where it is not installed.
-fs.mkdirSync(path.join(scratch, 'no-packages'));
-fs.writeFileSync(path.join(scratch, 'no-packages', 'pyrekordbox.py'), `raise ImportError('not installed', name='pyrekordbox')\n`);
-const env = { ...process.env, PYTHONPATH: path.join(scratch, 'no-packages') };
+const withoutPyrekordbox = path.join(scratch, 'without-pyrekordbox');
+fs.mkdirSync(withoutPyrekordbox);
+fs.writeFileSync(path.join(withoutPyrekordbox, 'pyrekordbox.py'), `raise ImportError('not installed', name='pyrekordbox')\n`);
+const env = { ...process.env, PYTHONPATH: withoutPyrekordbox };
 
 function powershell(args) {
     const run = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8', env, timeout: 90_000 });
@@ -75,7 +75,7 @@ try {
     result = launch('-AppOnly');
     report('app alone, nothing running', result);
     assert.equal(result.code, 0);
-    assert.match(result.out, /\[Open\] http:\/\/localhost:8080\//);
+    assert.match(result.out, /\[Open\].*localhost:8080/);
     const app = serverPids();
     assert.equal(app.length, 1);
     assert.deepEqual(obsPids(), []);

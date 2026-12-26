@@ -1,5 +1,4 @@
 // Every script, stylesheet and font the pages load is a file of this repo, so Stream Light opens with no internet.
-// Run: node --test tests/test_offline.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
